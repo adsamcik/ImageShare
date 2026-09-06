@@ -16,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class SharingTargetsRepositoryTest {
     @Test
-    fun recordsSelectionsAndOrdersTopThreeByCountThenRecency() = runTest {
+    fun recordsSelectionsWithoutReorderingExistingSlots() = runTest {
         var now = 1L
         val repository = repository { now++ }
         val alpha = component("alpha")
@@ -31,7 +31,7 @@ class SharingTargetsRepositoryTest {
         repository.recordSelection(delta)
 
         assertEquals(
-            listOf(beta, delta, gamma),
+            listOf(alpha, beta, gamma, delta),
             repository.observeTopTargets().first().map { it.componentName },
         )
     }
@@ -50,11 +50,39 @@ class SharingTargetsRepositoryTest {
         val components = topTargets.map { it.componentName }
 
         assertEquals(50, topTargets.size)
-        assertEquals(component("target-49"), topTargets.first().componentName)
-        assertEquals(component("target-10"), topTargets.last().componentName)
         assertEquals((5..54).map { component("target-$it") }.toSet(), components.toSet())
-        assertEquals(10, topTargets.first().count)
-        assertEquals(1, topTargets.last().count)
+        assertEquals(10, topTargets.single { it.componentName == component("target-49") }.count)
+    }
+
+    @Test
+    fun challengerReplacesOnlyOneSlotAndTiesDoNotCauseChurn() = runTest {
+        val repository = repository()
+        val apps = (0..5).map { component("app-$it") }
+        repository.updateAvailableTargets(apps)
+        apps.take(5).forEach { repository.recordSelection(it) }
+        repository.recordSelection(apps[5])
+        assertEquals(apps.take(5), repository.observeTopTargets().first().map { it.componentName })
+        repository.recordSelection(apps[5])
+        assertEquals(listOf(apps[0], apps[1], apps[2], apps[3], apps[5]),
+            repository.observeTopTargets().first().map { it.componentName })
+        repeat(10) { repository.recordSelection(apps[3]) }
+        assertEquals(listOf(apps[0], apps[1], apps[2], apps[3], apps[5]),
+            repository.observeTopTargets().first().map { it.componentName })
+    }
+
+    @Test
+    fun slotsSurviveRepositoryRestartAndUnavailableAppsAreReplaced() = runTest {
+        val store = FakePreferencesDataStore()
+        val apps = (0..5).map { component("app-$it") }
+        val first = DataStoreSharingTargetsRepository(store)
+        first.updateAvailableTargets(apps)
+        first.recordSelection(apps[5])
+        val slots = first.observeTopTargets().first().map { it.componentName }
+        val restarted = DataStoreSharingTargetsRepository(store)
+        assertEquals(slots, restarted.observeTopTargets().first().map { it.componentName })
+        restarted.updateAvailableTargets(apps.filter { it != apps[1] })
+        assertEquals(listOf(apps[0], apps[4], apps[2], apps[3], apps[5]),
+            restarted.observeTopTargets().first().map { it.componentName })
     }
 
     @Test

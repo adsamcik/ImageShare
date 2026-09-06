@@ -10,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
+import org.json.JSONArray
 
 data class SharingTarget(
     val componentName: ComponentName,
@@ -18,7 +19,8 @@ data class SharingTarget(
 )
 
 interface SharingTargetsRepository {
-    fun observeTopTargets(k: Int = 3): Flow<List<SharingTarget>>
+    fun observeTopTargets(k: Int = 5): Flow<List<SharingTarget>>
+    suspend fun updateAvailableTargets(components: List<ComponentName>) = Unit
     suspend fun recordSelection(componentName: ComponentName)
     suspend fun clearAll()
 }
@@ -27,13 +29,21 @@ class DataStoreSharingTargetsRepository(
     private val dataStore: DataStore<Preferences>,
     private val clock: () -> Long = { System.currentTimeMillis() },
 ) : SharingTargetsRepository {
+    private var availableTargets: List<ComponentName>? = null
+
     override fun observeTopTargets(k: Int): Flow<List<SharingTarget>> =
         dataStore.data.map { prefs ->
-            prefs[USAGE_KEY].orEmpty()
-                .decodeTargets()
-                .sortedWith(targetOrdering)
-                .take(k)
+            val usage = prefs[USAGE_KEY].orEmpty().decodeTargets()
+            val slots = prefs[SLOTS_KEY].orEmpty().decodeComponents()
+            val byComponent = usage.associateBy { it.componentName }
+            (slots.map { byComponent[it] ?: SharingTarget(it, 0, 0) } +
+                usage.sortedWith(targetOrdering).filter { it.componentName !in slots }).take(k.coerceAtLeast(0))
         }
+
+    override suspend fun updateAvailableTargets(components: List<ComponentName>) {
+        availableTargets = components.distinctBy { it.packageName }
+        dataStore.edit { prefs -> updateSlots(prefs) }
+    }
 
     override suspend fun recordSelection(componentName: ComponentName) {
         dataStore.edit { prefs ->
@@ -41,7 +51,7 @@ class DataStoreSharingTargetsRepository(
             val existing = current[componentName]
             current[componentName] = SharingTarget(
                 componentName = componentName,
-                count = (existing?.count ?: 0) + 1,
+                count = ((existing?.count ?: 0).toLong() + 1).coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
                 lastUsedAt = clock(),
             )
             if (current.size > MAX_TARGETS) {
@@ -51,15 +61,27 @@ class DataStoreSharingTargetsRepository(
             prefs[USAGE_KEY] = current.values
                 .sortedWith(targetOrdering)
                 .encodeTargets()
+            updateSlots(prefs)
         }
     }
 
     override suspend fun clearAll() {
-        dataStore.edit { it.remove(USAGE_KEY) }
+        dataStore.edit {
+            it.remove(USAGE_KEY)
+            it.remove(SLOTS_KEY)
+        }
+    }
+
+    private fun updateSlots(prefs: androidx.datastore.preferences.core.MutablePreferences) {
+        val usage = prefs[USAGE_KEY].orEmpty().decodeTargets()
+        val available = availableTargets ?: usage.map { it.componentName }
+        val slots = stableQuickTargets(usage, prefs[SLOTS_KEY].orEmpty().decodeComponents(), available)
+        prefs[SLOTS_KEY] = JSONArray(slots.map { it.flattenToString() }).toString()
     }
 
     private companion object {
         val USAGE_KEY = stringPreferencesKey("sharing_target_usage")
+        val SLOTS_KEY = stringPreferencesKey("sharing_target_slots")
         const val MAX_TARGETS = 50
     }
 }
@@ -82,6 +104,39 @@ class AutoProcessOnShareSettings(
 
 private val targetOrdering = compareByDescending<SharingTarget> { it.count }
     .thenByDescending { it.lastUsedAt }
+    .thenBy { it.componentName.flattenToString() }
+
+/** Frequency chooses membership; persistent slots choose position. Ties retain incumbents. */
+internal fun stableQuickTargets(
+    usage: List<SharingTarget>,
+    previous: List<ComponentName>,
+    available: List<ComponentName>,
+): List<ComponentName> {
+    val candidates = available.distinctBy { it.packageName }
+    val counts = usage.groupBy { it.componentName.packageName }
+        .mapValues { (_, targets) -> targets.sumOf { it.count.toLong() } }
+    // Resolve activity renames within an app without moving its slot.
+    val oldSlots = previous.take(5).map { slot -> candidates.firstOrNull { it.packageName == slot.packageName } }
+    val old = oldSlots.filterNotNull().distinct()
+    val winners = candidates.sortedWith(
+        compareByDescending<ComponentName> { counts[it.packageName] ?: 0L }
+            .thenBy { if (it in old) 0 else 1 }
+            .thenBy { candidates.indexOf(it) },
+    ).take(5)
+    val newcomers = ArrayDeque(winners.filter { it !in old })
+    return buildList {
+        oldSlots.forEach { slot ->
+            if (slot != null && slot in winners && slot !in this) add(slot)
+            else if (newcomers.isNotEmpty()) add(newcomers.removeFirst())
+        }
+        while (newcomers.isNotEmpty()) add(newcomers.removeFirst())
+    }
+}
+
+private fun String.decodeComponents(): List<ComponentName> = runCatching {
+    val array = JSONArray(this)
+    (0 until array.length()).mapNotNull { ComponentName.unflattenFromString(array.optString(it)) }
+}.getOrDefault(emptyList())
 
 private val targetEvictionOrdering = compareBy<SharingTarget> { it.lastUsedAt }
     .thenBy { it.count }
