@@ -17,6 +17,9 @@
 
 package com.imageshare.app.transform
 
+import com.imageshare.app.diagnostics.DiagnosticEvents
+import dev.tracebox.Tracebox
+
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
@@ -46,6 +49,7 @@ import java.io.FileNotFoundException
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 
 class TransformContentProvider : ContentProvider() {
     private lateinit var cache: TransformCache
@@ -153,7 +157,19 @@ class TransformContentProvider : ContentProvider() {
         super.onTrimMemory(level)
     }
 
-    private fun transformToFile(uri: Uri, params: TransformParams, callerPid: Int, callerUid: Int): File {
+    private fun transformToFile(uri: Uri, params: TransformParams, callerPid: Int, callerUid: Int): File =
+        Tracebox.log.performance(DiagnosticEvents.TRANSFORM) {
+            try {
+                transformToFileMeasured(uri, params, callerPid, callerUid)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                Tracebox.log.error(error, DiagnosticEvents.TRANSFORM_FAILED)
+                throw error
+            }
+        }
+
+    private fun transformToFileMeasured(uri: Uri, params: TransformParams, callerPid: Int, callerUid: Int): File {
         val ctx = context ?: throw TransformError.ProcessingFailed("Provider context is unavailable")
         val resolver = ctx.contentResolver
         if (!callerCanReadSource(ctx, params.source, callerPid, callerUid)) {

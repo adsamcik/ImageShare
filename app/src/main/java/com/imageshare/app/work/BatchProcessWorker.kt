@@ -3,12 +3,14 @@
 
 package com.imageshare.app.work
 
+import com.imageshare.app.diagnostics.DiagnosticEvents
+import dev.tracebox.Tracebox
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.os.Build
-import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
@@ -46,32 +48,51 @@ class BatchProcessWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
     override suspend fun doWork(): Result {
-        val jobId = inputData.getString(KEY_JOB_ID) ?: return Result.failure()
-        val presetId = inputData.getString(KEY_PRESET_ID) ?: return Result.failure()
+        val measurement = Tracebox.log.performanceStart(DiagnosticEvents.WORKER)
+        return try {
+            if (performWork()) {
+                measurement.success()
+                Result.success()
+            } else {
+                measurement.failure()
+                Tracebox.log.warn(DiagnosticEvents.WORKER_FAILED)
+                Result.failure()
+            }
+        } catch (error: CancellationException) {
+            measurement.cancelled()
+            throw error
+        } catch (error: Exception) {
+            measurement.failure()
+            Tracebox.log.error(error, DiagnosticEvents.WORKER_FAILED)
+            Result.failure()
+        }
+    }
+
+    private suspend fun performWork(): Boolean {
+        val jobId = inputData.getString(KEY_JOB_ID) ?: return false
+        val presetId = inputData.getString(KEY_PRESET_ID) ?: return false
         val presetJson = inputData.getString(KEY_CUSTOM_OVERRIDE_JSON)
         val preset = resolvePreset(presetId)
             ?.withWorkerOverride(presetJson)
             ?: presetFromCompleteWorkerSnapshot(presetId, presetJson)
-            ?: return Result.failure()
+            ?: return false
         val manifest = AppContainer.batchManifestDao.forJob(jobId)
-        if (manifest.isEmpty()) return Result.failure()
+        if (manifest.isEmpty()) return false
 
         createChannel()
         setForeground(makeForegroundInfo(completed = 0, total = manifest.size))
 
         val remaining = manifest.filter { it.state == STATE_PENDING }
-        if (remaining.isEmpty()) return Result.success()
+        if (remaining.isEmpty()) return true
 
         return try {
             runBatch(jobId, remaining, preset, manifest.size)
-            Result.success()
+            true
         } catch (error: CancellationException) {
-            runNonCancellableCleanup("mark pending rows cancelled") {
+            runNonCancellableCleanup {
                 markPendingCancelled(jobId)
             }
             throw error
-        } catch (_: Exception) {
-            Result.failure()
         }
     }
 
@@ -105,7 +126,7 @@ class BatchProcessWorker(
             latestProgress.get()
                 ?.takeIf { it != lastAppliedProgress }
                 ?.let { progress ->
-                    runNonCancellableCleanup("apply final batch progress") {
+                    runNonCancellableCleanup {
                         applyProgress(jobId, remaining, total, progress)
                     }
                 }
@@ -136,13 +157,13 @@ class BatchProcessWorker(
     private suspend fun resolvePreset(presetId: String): Preset? =
         AppContainer.activePresetRepository.getPreset(presetId)
 
-    private suspend inline fun runNonCancellableCleanup(description: String, crossinline block: suspend () -> Unit) {
+    private suspend inline fun runNonCancellableCleanup(crossinline block: suspend () -> Unit) {
         withContext(NonCancellable) {
             try {
                 block()
             } catch (error: Exception) {
                 if (error is CancellationException) throw error
-                Log.w(TAG, "Unable to $description", error)
+                Tracebox.log.error(error, DiagnosticEvents.PERSIST_FAILED)
             }
         }
     }
@@ -240,7 +261,7 @@ private fun BatchManifestEntity.withItemState(state: BatchOrchestrator.ItemState
             updatedAt = now(),
         )
         is PresetPipeline.Result.Failure -> {
-            Log.w(TAG, "Item failed at ${result.step}", result.cause)
+            // PresetPipeline records the failure once; progress snapshots must not duplicate it.
             copy(
                 state = BatchProcessWorker.STATE_FAILED,
                 errorCode = result.toManifestErrorCode(),
@@ -308,7 +329,6 @@ private fun PresetPipeline.Result.Failure.toManifestErrorCode(): String = when (
 
 private fun now(): Long = System.currentTimeMillis()
 
-private const val TAG = "BatchProcessWorker"
 
 private fun Context.getStringOrFallback(resId: Int, fallback: String, vararg formatArgs: Any): String =
     runCatching {

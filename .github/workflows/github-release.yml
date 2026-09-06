@@ -60,6 +60,14 @@ jobs:
           :app:lintRelease
           :app:assembleRelease
 
+      - name: Retain release diagnostic symbols
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostic-symbols-${{ github.ref_name }}
+          path: app/build/outputs/mapping/release/
+          retention-days: 90
+          if-no-files-found: error
+
       - name: Verify APK signature and write checksum
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk

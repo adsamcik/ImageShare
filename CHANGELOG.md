@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Diagnostics
+- Integrated Tracebox 0.1.0-alpha.7 for local JVM/native crash, ANR, handled-error and OS-exit diagnostics, with persisted controls and reviewed exports.
+- Added privacy-safe sharing and image-stage timings, batch outcomes, compression measurements and an offline p50/p95 report tool.
+- Updated the Android build toolchain for Tracebox, kept runtime SDK requirements unchanged, and retained release R8 mappings for diagnosis.
+
 ### Added
 
 - Destination-first, one-tap optimization and forwarding with saved per-app presets and optional smart metadata stripping.

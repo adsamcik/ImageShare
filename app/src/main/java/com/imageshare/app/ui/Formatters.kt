@@ -3,7 +3,8 @@ package com.imageshare.app.ui
 import android.content.Context
 import android.content.res.Resources
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.imageshare.app.R
 import com.imageshare.core.io.SourceItem
@@ -19,7 +20,7 @@ fun accessibleDimensionsText(source: SourceItem): String = accessibleDimensionsT
 @Composable
 fun dimensionsText(width: Int?, height: Int?): String {
     return if (width != null && height != null) {
-        val integerFormat = NumberFormat.getIntegerInstance(Locale.getDefault())
+        val integerFormat = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
         stringResource(R.string.dimensions_text, integerFormat.format(width), integerFormat.format(height))
     } else {
         stringResource(R.string.unknown_dimensions)
@@ -29,7 +30,7 @@ fun dimensionsText(width: Int?, height: Int?): String {
 @Composable
 fun accessibleDimensionsText(width: Int?, height: Int?): String {
     return if (width != null && height != null) {
-        val integerFormat = NumberFormat.getIntegerInstance(Locale.getDefault())
+        val integerFormat = NumberFormat.getIntegerInstance(LocalConfiguration.current.locales[0])
         stringResource(R.string.dimensions_accessible, integerFormat.format(width), integerFormat.format(height))
     } else {
         stringResource(R.string.unknown_dimensions)
@@ -45,11 +46,11 @@ fun accessibleFileSizeText(bytes: Long?): String = fileSizeText(bytes, accessibl
 @Composable
 private fun fileSizeText(bytes: Long?, accessible: Boolean): String {
     if (bytes == null) return stringResource(R.string.unknown_size)
-    return fileSizeText(bytes, accessible, LocalContext.current.resources.fileSizeLabels())
+    return fileSizeText(bytes, accessible, LocalResources.current.fileSizeLabels(), LocalConfiguration.current.locales[0])
 }
 
 fun fileSizeText(context: Context, bytes: Long): String {
-    return fileSizeText(bytes, accessible = false, context.resources.fileSizeLabels())
+    return fileSizeText(bytes, accessible = false, context.resources.fileSizeLabels(), context.resources.configuration.locales[0])
 }
 
 private data class FileSizeLabels(
@@ -72,10 +73,11 @@ private fun fileSizeText(
     bytes: Long?,
     accessible: Boolean,
     labels: FileSizeLabels,
+    locale: Locale,
 ): String {
     if (bytes == null) return labels.unknown
     val kb = bytes / BYTES_PER_KIB.toDouble()
-    val numberFormat = NumberFormat.getNumberInstance(Locale.getDefault()).apply {
+    val numberFormat = NumberFormat.getNumberInstance(locale).apply {
         maximumFractionDigits = 1
         minimumFractionDigits = 1
     }

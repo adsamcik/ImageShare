@@ -204,7 +204,7 @@ private class TestContentProvider(
     ): Cursor {
         queryFailure?.let { throw it }
         return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
-            addRow(arrayOf(displayName, sizeBytes))
+            addRow(arrayOf<Any?>(displayName, sizeBytes))
         }
     }
 

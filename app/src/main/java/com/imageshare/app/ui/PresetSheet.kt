@@ -12,6 +12,12 @@
 
 package com.imageshare.app.ui
 
+import com.imageshare.app.diagnostics.DiagnosticEvents
+import dev.tracebox.Tracebox
+import dev.tracebox.api.public
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalResources
+
 import android.content.ActivityNotFoundException
 import android.Manifest
 import android.app.Activity
@@ -142,6 +148,7 @@ fun MainScreen(
     launchTargetInterceptor: ((ComponentName) -> Boolean)? = null,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val sources by viewModel.sources.collectAsState()
     val presets by viewModel.presets.collectAsState()
     val processingState by viewModel.processingState.collectAsState()
@@ -197,7 +204,7 @@ fun MainScreen(
     }
     fun showNoShareTargetSnackbar() {
         coroutineScope.launch {
-            snackbarHostState.showSnackbar(context.getString(R.string.share_failed_no_target))
+            snackbarHostState.showSnackbar(resources.getString(R.string.share_failed_no_target))
         }
     }
 
@@ -209,6 +216,12 @@ fun MainScreen(
         shareTargets = withContext(Dispatchers.IO) { context.queryShareTargets(probe) }
         viewModel.updateAvailableSharingTargets(shareTargets.initialSlotOrder())
     }
+    LaunchedEffect(destinationRequest, shareTargets, topSharingTargets) {
+        if (destinationRequest.isNotEmpty() && shareTargets.isNotEmpty() && topSharingTargets.isNotEmpty()) {
+            withFrameNanos { }
+            viewModel.onDestinationChooserReady()
+        }
+    }
     LaunchedEffect(viewModel, lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             viewModel.pendingShareIntent.collect { shareIntent ->
@@ -216,34 +229,42 @@ fun MainScreen(
                     val component = shareIntent.component
                     if (component != null) {
                         try {
-                            var launchedComponent = component
-                            val consumedByTest = launchTargetInterceptor?.invoke(component) == true
-                            if (!consumedByTest) {
-                                val compatible = withContext(Dispatchers.IO) {
-                                    context.queryShareTargets(Intent(shareIntent).setComponent(null)
-                                        .setPackage(component.packageName), deduplicateApps = false)
+                            Tracebox.log.performanceSuspend(DiagnosticEvents.HANDOFF, public(false)) {
+                                var launchedComponent = component
+                                val consumedByTest = launchTargetInterceptor?.invoke(component) == true
+                                if (!consumedByTest) {
+                                    val compatible = withContext(Dispatchers.IO) {
+                                        context.queryShareTargets(Intent(shareIntent).setComponent(null)
+                                            .setPackage(component.packageName), deduplicateApps = false)
+                                    }
+                                    launchedComponent = compatible.firstOrNull { it.componentName == component }?.componentName
+                                        ?: compatible.firstOrNull()?.componentName ?: throw ActivityNotFoundException()
+                                    context.startActivity(Intent(shareIntent).setComponent(launchedComponent))
                                 }
-                                launchedComponent = compatible.firstOrNull { it.componentName == component }?.componentName
-                                    ?: compatible.firstOrNull()?.componentName ?: throw ActivityNotFoundException()
-                                context.startActivity(Intent(shareIntent).setComponent(launchedComponent))
+                                viewModel.recordSharingTarget(launchedComponent)
+                                completePendingShareHandoff()
                             }
-                            viewModel.recordSharingTarget(launchedComponent)
-                            completePendingShareHandoff()
-                        } catch (_: ActivityNotFoundException) {
+                        } catch (error: ActivityNotFoundException) {
+                            Tracebox.log.error(error, DiagnosticEvents.HANDOFF_FAILED)
                             viewModel.onDirectShareFailed()
                             showNoShareTargetSnackbar()
-                        } catch (_: SecurityException) {
+                        } catch (error: SecurityException) {
+                            Tracebox.log.error(error, DiagnosticEvents.HANDOFF_FAILED)
                             viewModel.onDirectShareFailed()
                             showNoShareTargetSnackbar()
                         }
                     } else if (shareIntent.getBooleanExtra(EXTRA_SYSTEM_SHARE, false)) {
                         try {
-                            context.startActivity(Intent.createChooser(shareIntent, null))
+                            Tracebox.log.performance(DiagnosticEvents.HANDOFF, public(true)) {
+                                context.startActivity(Intent.createChooser(shareIntent, null))
+                            }
                             dismissPendingShare()
-                        } catch (_: ActivityNotFoundException) {
+                        } catch (error: ActivityNotFoundException) {
+                            Tracebox.log.error(error, DiagnosticEvents.HANDOFF_FAILED)
                             dismissPendingShare()
                             showNoShareTargetSnackbar()
-                        } catch (_: SecurityException) {
+                        } catch (error: SecurityException) {
+                            Tracebox.log.error(error, DiagnosticEvents.HANDOFF_FAILED)
                             dismissPendingShare()
                             showNoShareTargetSnackbar()
                         }
@@ -261,7 +282,7 @@ fun MainScreen(
             runCatching {
                 saveDocumentLauncher.launch(intent)
             }.onFailure {
-                snackbarHostState.showSnackbar(context.getString(R.string.save_status_failed))
+                snackbarHostState.showSnackbar(resources.getString(R.string.save_status_failed))
                 viewModel.onSaveDocumentResult(null)
             }
         }
@@ -270,20 +291,20 @@ fun MainScreen(
         viewModel.saveStatus.collect { status ->
             val message = when (status) {
                 SaveStatus.Idle -> null
-                SaveStatus.Cancelled -> context.getString(R.string.save_status_cancelled)
-                is SaveStatus.SingleDone -> context.getString(
+                SaveStatus.Cancelled -> resources.getString(R.string.save_status_cancelled)
+                is SaveStatus.SingleDone -> resources.getString(
                     R.string.save_status_single_done,
                     fileSizeText(context, status.bytes),
                 )
                 is SaveStatus.BatchDone -> {
                     val count = status.result.succeeded.size
                     if (count > 0) {
-                        context.resources.getQuantityString(R.plurals.save_status_batch_done, count, count)
+                        resources.getQuantityString(R.plurals.save_status_batch_done, count, count)
                     } else {
-                        context.getString(R.string.save_status_failed)
+                        resources.getString(R.string.save_status_failed)
                     }
                 }
-                is SaveStatus.Failed -> context.getString(R.string.save_status_failed)
+                is SaveStatus.Failed -> resources.getString(R.string.save_status_failed)
             }
             if (message != null) {
                 snackbarHostState.showSnackbar(message)
@@ -295,7 +316,7 @@ fun MainScreen(
         val cancelled = processingState as? ProcessingState.Cancelled ?: return@LaunchedEffect
         val count = cancelled.partial.size
         snackbarHostState.showSnackbar(
-            context.resources.getQuantityString(R.plurals.batch_cancelled_partial, count, count),
+            resources.getQuantityString(R.plurals.batch_cancelled_partial, count, count),
         )
     }
 
@@ -363,13 +384,16 @@ fun MainScreen(
                 }
                 val shareIntent = pendingShareIntent ?: return@SmartShareChooser
                 runCatching {
-                    val consumedByTest = launchTargetInterceptor?.invoke(componentName) == true
-                    if (!consumedByTest) {
-                        context.startActivity(Intent(shareIntent).setComponent(componentName))
+                    Tracebox.log.performance(DiagnosticEvents.HANDOFF, public(false)) {
+                        val consumedByTest = launchTargetInterceptor?.invoke(componentName) == true
+                        if (!consumedByTest) {
+                            context.startActivity(Intent(shareIntent).setComponent(componentName))
+                        }
+                        viewModel.recordSharingTarget(componentName)
+                        completePendingShareHandoff()
                     }
-                    viewModel.recordSharingTarget(componentName)
-                    completePendingShareHandoff()
                 }.onFailure { error ->
+                    Tracebox.log.error(error, DiagnosticEvents.HANDOFF_FAILED)
                     dismissPendingShare()
                     error.handleShareLaunchFailure(::showNoShareTargetSnackbar)
                 }
@@ -381,11 +405,14 @@ fun MainScreen(
                 }
                 val shareIntent = pendingShareIntent ?: return@SmartShareChooser
                 runCatching {
-                    context.startActivity(Intent.createChooser(shareIntent, null))
+                    Tracebox.log.performance(DiagnosticEvents.HANDOFF, public(true)) {
+                        context.startActivity(Intent.createChooser(shareIntent, null))
+                    }
                     // The system chooser does not report whether a target was ultimately used.
                     // Keep these outputs available if the user returns without completing a share.
                     dismissPendingShare()
                 }.onFailure { error ->
+                    Tracebox.log.error(error, DiagnosticEvents.HANDOFF_FAILED)
                     dismissPendingShare()
                     error.handleShareLaunchFailure(::showNoShareTargetSnackbar)
                 }
@@ -408,7 +435,7 @@ fun MainScreen(
             appConfiguration = viewModel.appConfiguration(target.componentName.packageName)
         } catch (_: java.io.IOException) {
             configuringTarget = null
-            snackbarHostState.showSnackbar(context.getString(R.string.save_status_failed))
+            snackbarHostState.showSnackbar(resources.getString(R.string.save_status_failed))
         }
     }
     configuringTarget?.let { target ->
@@ -423,7 +450,7 @@ fun MainScreen(
                             viewModel.saveAppConfiguration(target.componentName.packageName, updated)
                             configuringTarget = null
                         } catch (_: java.io.IOException) {
-                            snackbarHostState.showSnackbar(context.getString(R.string.save_status_failed))
+                            snackbarHostState.showSnackbar(resources.getString(R.string.save_status_failed))
                         }
                     }
                 },
@@ -451,24 +478,26 @@ private fun android.content.Context.hasPostNotificationsPermission(): Boolean =
 
 @Suppress("DEPRECATION")
 private fun android.content.Context.queryShareTargets(intent: Intent, deduplicateApps: Boolean = true): List<ResolveInfoEntry> =
-    packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-        .mapNotNull { resolveInfo ->
-            val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
-            if (activityInfo.packageName == packageName || !activityInfo.exported || !activityInfo.enabled) return@mapNotNull null
-            val requiredPermission = activityInfo.permission
-            if (requiredPermission != null && checkSelfPermission(requiredPermission) != PackageManager.PERMISSION_GRANTED) {
-                return@mapNotNull null
+    Tracebox.log.performance(DiagnosticEvents.TARGET_QUERY) {
+        packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            .mapNotNull { resolveInfo ->
+                val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
+                if (activityInfo.packageName == packageName || !activityInfo.exported || !activityInfo.enabled) return@mapNotNull null
+                val requiredPermission = activityInfo.permission
+                if (requiredPermission != null && checkSelfPermission(requiredPermission) != PackageManager.PERMISSION_GRANTED) {
+                    return@mapNotNull null
+                }
+                ResolveInfoEntry(
+                    componentName = ComponentName(activityInfo.packageName, activityInfo.name),
+                    displayName = activityInfo.applicationInfo?.loadLabel(packageManager)?.toString()
+                        ?: resolveInfo.loadLabel(packageManager)?.toString()
+                        ?: activityInfo.loadLabel(packageManager)?.toString()
+                        ?: activityInfo.packageName,
+                    iconBitmap = null,
+                )
             }
-            ResolveInfoEntry(
-                componentName = ComponentName(activityInfo.packageName, activityInfo.name),
-                displayName = activityInfo.applicationInfo?.loadLabel(packageManager)?.toString()
-                    ?: resolveInfo.loadLabel(packageManager)?.toString()
-                    ?: activityInfo.loadLabel(packageManager)?.toString()
-                    ?: activityInfo.packageName,
-                iconBitmap = null,
-            )
-        }
-        .distinctBy { if (deduplicateApps) it.componentName.packageName else it.componentName.flattenToString() }
+            .distinctBy { if (deduplicateApps) it.componentName.packageName else it.componentName.flattenToString() }
+    }
 
 internal fun android.graphics.drawable.Drawable.toBitmap(): Bitmap {
     if (this is BitmapDrawable && bitmap != null) return bitmap
@@ -863,6 +892,7 @@ private fun RecentUriChip(
     onRemoved: () -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val imageRequest = remember(entry.uri) {
         ImageRequest.Builder(context)
             .data(entry.uri)

@@ -11,10 +11,16 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.coroutineContext
+import kotlinx.coroutines.CancellationException
+import com.imageshare.app.diagnostics.DiagnosticEvents
+import dev.tracebox.Tracebox
+import dev.tracebox.api.TraceboxLogger
+import dev.tracebox.api.public
 
 class BatchOrchestrator(
     private val pipeline: PresetPipelineRunner,
     private val processingDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val logger: TraceboxLogger = Tracebox.log,
 ) {
     sealed class ItemState {
         data object Pending : ItemState()
@@ -40,6 +46,7 @@ class BatchOrchestrator(
         preset: Preset,
         onProgressSnapshot: ((BatchProgress) -> Unit)? = null,
     ): Flow<BatchProgress> = channelFlow {
+        val measurement = logger.performanceStart(DiagnosticEvents.BATCH, public(sources.size))
         var progress = BatchProgress(
             jobId = jobId,
             items = sources.map { BatchProgress.Item(it, ItemState.Pending) },
@@ -85,12 +92,24 @@ class BatchOrchestrator(
                 }
                 publish(withState(index, ItemState.Done(result)))
             }
+            val failed = progress.items.count { (it.state as? ItemState.Done)?.result is PresetPipeline.Result.Failure }
+            if (failed == 0) measurement.success() else measurement.failure()
+        } catch (error: CancellationException) {
+            measurement.cancelled()
+            throw error
+        } catch (error: Throwable) {
+            measurement.failure()
+            throw error
         } finally {
             if (!progress.finished) {
                 withContext(NonCancellable) {
                     publish(cancelledProgress())
                 }
             }
+            logger.performanceEvent(DiagnosticEvents.BATCH_RESULT,
+                public(progress.items.count { (it.state as? ItemState.Done)?.result is PresetPipeline.Result.Success }),
+                public(progress.items.count { (it.state as? ItemState.Done)?.result is PresetPipeline.Result.Failure }),
+                public(progress.items.count { it.state is ItemState.Cancelled }))
         }
     }.flowOn(processingDispatcher)
 }

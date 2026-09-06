@@ -38,6 +38,8 @@ lint-results*.xml
 lint-results*.txt
 
 # Local test artifacts
+__pycache__/
+*.tbdiag
 e2e-*.jpg
 e2e-*.gif
 e2e-*.heic

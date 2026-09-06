@@ -22,6 +22,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.Dispatchers
+import android.os.SystemClock
+import com.imageshare.app.diagnostics.DiagnosticEvents
+import dev.tracebox.Tracebox
+import dev.tracebox.api.generated.GeneratedLogRecord
 
 class SmartShareEndToEndTest {
     @get:Rule
@@ -29,6 +34,10 @@ class SmartShareEndToEndTest {
 
     @Test
     fun processedShareShowsSmartChooserAndDirectTargetLaunches() {
+        val diagnostics = checkNotNull(Tracebox.current())
+        val oldPolicy = diagnostics.policy.value
+        diagnostics.updatePolicy(DiagnosticEvents.defaultPolicy)
+        val began = SystemClock.elapsedRealtimeNanos().toULong()
         var launchedComponent: ComponentName? = null
         var launches = 0
         MainActivity.smartShareLaunchInterceptor = { componentName ->
@@ -62,9 +71,26 @@ class SmartShareEndToEndTest {
                 val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                 BitmapFactory.decodeFile(outputs.single().path, bounds)
                 assertTrue(bounds.outWidth in 1..2048 && bounds.outHeight in 1..2048)
+                composeRule.waitForIdle()
+                val records = approvedLogRecords(diagnostics, "diagnostics-golden.tbdiag")
+                    .filter { it.monotonic_time_ns >= began && it.rendered_message.startsWith("imageshare.") }
+                val timed = records.filter { it.category == 1u && it.outcome == 1u }
+                listOf("imageshare.intake", "imageshare.chooser.query", "imageshare.share.tap_to_output",
+                    "imageshare.image.decode", "imageshare.image.resize", "imageshare.image.encode",
+                    "imageshare.image.metadata", "imageshare.image.store", "imageshare.batch",
+                    "imageshare.share.handoff").forEach { metric ->
+                    assertTrue("missing successful measurement: $metric", timed.any { it.rendered_message.split(' ')[0] == metric })
+                }
+                assertTrue("durations must be measured", timed.all { it.duration_ns > 0uL })
+                val messages = records.joinToString { it.rendered_message }
+                assertTrue(!messages.contains("smart-share-e2e") && !messages.contains("content://"))
+                assertTrue(!messages.contains(checkNotNull(launchedComponent).packageName))
+                val imageResult = records.single { it.rendered_message.startsWith("imageshare.image.result ") }
+                assertTrue(imageResult.rendered_message.contains("output_bytes=${outputs.single().length()}"))
             }
         } finally {
             MainActivity.smartShareLaunchInterceptor = null
+            diagnostics.updatePolicy(oldPolicy)
         }
     }
 

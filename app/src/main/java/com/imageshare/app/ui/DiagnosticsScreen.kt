@@ -4,14 +4,23 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.*
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.imageshare.app.R
 import com.imageshare.app.diagnostics.DiagnosticEvents
 import dev.tracebox.Tracebox
-import dev.tracebox.ui.compose.*
+import dev.tracebox.ui.compose.TraceboxAdvancedControls
+import dev.tracebox.ui.compose.TraceboxDiagnosticsScreen
+import dev.tracebox.ui.compose.TraceboxDiagnosticsUiConfiguration
+import dev.tracebox.ui.compose.TraceboxPackageActions
+import dev.tracebox.ui.compose.TraceboxPrimaryAction
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable

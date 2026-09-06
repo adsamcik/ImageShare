@@ -9,6 +9,11 @@
 
 package com.imageshare.app
 
+import com.imageshare.app.diagnostics.DiagnosticEvents
+import com.imageshare.app.diagnostics.SharingMeasurements
+import dev.tracebox.Tracebox
+import dev.tracebox.api.public
+
 import android.content.ComponentName
 import android.content.ContentResolver
 import android.content.Context
@@ -16,7 +21,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.provider.OpenableColumns
-import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -106,6 +110,13 @@ class MainViewModel(
     private val manifestDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val appShareSettings: AppShareSettings = AppContainer.appShareSettings,
 ) : ViewModel() {
+    private val sharingMeasurements = SharingMeasurements()
+
+    fun onDestinationChooserReady() = sharingMeasurements.chooserReady()
+
+    override fun onCleared() {
+        sharingMeasurements.cancel()
+    }
     private val sharedSources = MutableStateFlow<List<SourceItem>>(emptyList())
     private val pickedSources = MutableStateFlow<List<SourceItem>>(emptyList())
     private val mutableProcessingState = MutableStateFlow<ProcessingState>(ProcessingState.Idle)
@@ -265,10 +276,12 @@ class MainViewModel(
         val current = sharedSources.value + pickedSources.value
         if (current.isEmpty()) return
         invalidateFinishedResult()
+        sharingMeasurements.requestChooser()
         mutableDestinationRequest.value = current
     }
 
     fun onDestinationChooserDismissed() {
+        sharingMeasurements.dismissChooser()
         mutableDestinationRequest.value = emptyList()
     }
 
@@ -277,22 +290,35 @@ class MainViewModel(
         val current = mutableDestinationRequest.value
         if (current.isEmpty() || hasActiveBatch() || destinationSelectionJob?.isActive == true) return
         val jobId = activeSharedJobId
+        sharingMeasurements.selected()
         mutableDestinationRequest.value = emptyList()
         destinationSelectionJob = viewModelScope.launch {
             try {
-                val global = resolveAutoProcessPreset() ?: return@launch
-                val preset = if (componentName == null) global else appShareSettings.resolve(componentName.packageName, global,
-                    preferGlobal = userSelectedPresetThisSession || _customOverride.value != null)
-                if (activeSharedJobId != jobId || current != sharedSources.value + pickedSources.value) return@launch
+                val preset = Tracebox.log.performanceSuspend(DiagnosticEvents.CONFIGURATION) {
+                    val global = resolveAutoProcessPreset()
+                    if (global == null || componentName == null) global else appShareSettings.resolve(componentName.packageName, global,
+                        preferGlobal = userSelectedPresetThisSession || _customOverride.value != null)
+                }
+                if (preset == null) {
+                    sharingMeasurements.failed()
+                    return@launch
+                }
+                if (activeSharedJobId != jobId || current != sharedSources.value + pickedSources.value) {
+                    sharingMeasurements.cancel()
+                    return@launch
+                }
                 selectedDestination = componentName
                 systemDestination = componentName == null
                 destinationPreset.value = preset
                 startProcessingFor(current, preset, jobId)
             } catch (cancelled: CancellationException) {
+                sharingMeasurements.cancel()
                 throw cancelled
             } catch (error: Exception) {
-                Log.w(TAG, "Unable to load destination configuration", error)
+                sharingMeasurements.failed()
+                Tracebox.log.error(error, DiagnosticEvents.CONFIGURATION_FAILED)
                 selectedDestination = null
+                sharingMeasurements.requestChooser()
                 mutableDestinationRequest.value = current
             }
         }
@@ -369,6 +395,7 @@ class MainViewModel(
 
     fun onClearSources() {
         if (hasActiveBatch()) return
+        sharingMeasurements.cancel()
         destinationSelectionJob?.cancel()
         selectedDestination = null
         destinationPreset.value = null
@@ -465,6 +492,7 @@ class MainViewModel(
     }
 
     fun onCancelBatch() {
+        sharingMeasurements.cancel()
         selectedDestination = null
         val workJobId = activeWorkJobId
         if (workJobId != null) {
@@ -672,9 +700,22 @@ class MainViewModel(
         ),
         deferActivationUntilRecoveryCompletes: Boolean = false,
     ) {
-        val staged = repository.stage(jobId, uris)
+        val measurement = Tracebox.log.performanceStart(DiagnosticEvents.INTAKE, public(uris.size))
+        val staged = try {
+            repository.stage(jobId, uris).also {
+                if (it.size == uris.size && it.isNotEmpty()) measurement.success() else measurement.failure()
+            }
+        } catch (error: CancellationException) {
+            measurement.cancelled()
+            throw error
+        } catch (error: Exception) {
+            measurement.failure()
+            Tracebox.log.error(error, DiagnosticEvents.INTAKE_FAILED)
+            throw error
+        }
         // A partial intake must not quietly become a smaller automatic share.
         if (staged.isEmpty() || staged.size != uris.size) {
+            Tracebox.log.warn(DiagnosticEvents.INTAKE_PARTIAL, public(uris.size), public(staged.size))
             if (canShowIntakeFailure()) {
                 mutableProcessingState.value = ProcessingState.IntakeFailed
             } else if (restoringBackgroundBatch) {
@@ -695,7 +736,7 @@ class MainViewModel(
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            Log.w(TAG, "Unable to persist staged share ${incoming.jobId}; keeping it in memory", error)
+            Tracebox.log.error(error, DiagnosticEvents.PERSIST_FAILED)
         }
         if (shouldDeferStagedShare() || deferActivationUntilRecoveryCompletes) {
             enqueueStagedShare(incoming)
@@ -771,6 +812,7 @@ class MainViewModel(
         // Keep the queued manifest until this share is explicitly discarded or handed off. It
         // protects the staged inputs during manual editing and foreground processing.
         if (incoming.shouldAutoProcess) {
+            sharingMeasurements.requestChooser()
             mutableDestinationRequest.value = incoming.sources
         }
     }
@@ -805,7 +847,7 @@ class MainViewModel(
         handedOffSharedJobIds += jobId
         viewModelScope.launch(manifestDispatcher) {
             val deleted = runCatching { batchManifestDao.deleteJob(jobId) }
-                .onFailure { Log.w(TAG, "Unable to discard superseded failed share $jobId", it) }
+                .onFailure { Tracebox.log.error(it, DiagnosticEvents.PERSIST_FAILED) }
                 .isSuccess
             withContext(Dispatchers.Main.immediate) {
                 discardingTerminalSharedJob = false
@@ -1018,7 +1060,7 @@ class MainViewModel(
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
-                Log.w(TAG, "Unable to schedule background batch $jobId", error)
+                Tracebox.log.error(error, DiagnosticEvents.WORKER_FAILED)
                 if (currentBatchJob === coroutineContext[Job]) {
                     activeWorkJobId = null
                     if (foregroundJob?.isActive == true) {
@@ -1289,7 +1331,7 @@ class MainViewModel(
     } catch (error: Exception) {
         // Do not expose output as share-ready until its recovery manifest exists. The source
         // remains staged, and the UI shows a retryable failure instead of silently losing work.
-        Log.w(TAG, "Unable to persist foreground result $jobId", error)
+        Tracebox.log.error(error, DiagnosticEvents.PERSIST_FAILED)
         false
     }
 
@@ -1325,6 +1367,7 @@ class MainViewModel(
             sourceIndices = sourceIndices,
         )
         mutableProcessingState.value = done
+        if (results.isEmpty() || results.any { it is PresetPipeline.Result.Failure }) sharingMeasurements.failed()
         // Never forward an incomplete batch silently after a destination tap.
         if (done.alphaConflictCount == 0 &&
             ((selectedDestination == null && !systemDestination) || results.all { it is PresetPipeline.Result.Success })) {
@@ -1345,6 +1388,7 @@ class MainViewModel(
             mutablePendingShareIntent.value = shareLauncher.buildShareIntent(appContext, stored)
                 .setComponent(selectedDestination)
                 .putExtra(EXTRA_SYSTEM_SHARE, systemDestination)
+            sharingMeasurements.outputReady()
         }
     }
     private fun finishCancellation(
@@ -1352,12 +1396,14 @@ class MainViewModel(
         discardEmptySharedJob: Boolean = true,
     ) {
         mutableProcessingState.value = ProcessingState.Cancelled(partial)
+        sharingMeasurements.cancel()
         if (partial.isEmpty() && discardEmptySharedJob) {
             discardActiveSharedJob()
             startNextStagedShareIfPossible()
         }
     }
     private fun finishBackgroundFailure(partial: List<PresetPipeline.Result.Success> = emptyList()) {
+        sharingMeasurements.failed()
         mutableProcessingState.value = ProcessingState.Failed(partial)
         // Keep partial output visible, but do not auto-launch sharing while unresolved input remains.
         // The user can explicitly share the converted subset or retry the full durable batch.
@@ -1398,7 +1444,6 @@ class MainViewModel(
     )
 }
 
-private const val TAG = "MainViewModel"
 internal const val EXTRA_SYSTEM_SHARE = "com.imageshare.app.SYSTEM_SHARE"
 private const val CANCELLATION_MANIFEST_POLL_ATTEMPTS = 5
 private const val CANCELLATION_MANIFEST_POLL_DELAY_MILLIS = 50L

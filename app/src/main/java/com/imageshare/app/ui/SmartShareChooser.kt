@@ -2,6 +2,9 @@
 
 package com.imageshare.app.ui
 
+import com.imageshare.app.diagnostics.DiagnosticEvents
+import dev.tracebox.Tracebox
+
 import android.content.ComponentName
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -187,7 +190,11 @@ private fun TargetIcon(target: ResolveInfoEntry) {
     val context = LocalContext.current
     val icon by produceState(target.iconBitmap, target.componentName) {
         if (value == null) value = withContext(Dispatchers.IO) {
-            runCatching { context.packageManager.getApplicationIcon(target.componentName.packageName).toBitmap().asImageBitmap() }.getOrNull()
+            runCatching {
+                Tracebox.log.performance(DiagnosticEvents.ICON) {
+                    context.packageManager.getApplicationIcon(target.componentName.packageName).toBitmap().asImageBitmap()
+                }
+            }.getOrNull()
         }
     }
     icon?.let { Image(it, contentDescription = null, modifier = Modifier.size(32.dp)) }

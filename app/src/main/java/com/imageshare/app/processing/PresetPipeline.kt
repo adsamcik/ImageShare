@@ -23,10 +23,15 @@ import com.imageshare.feature.preset.Preset
 import com.imageshare.feature.preset.ResizeMode
 import kotlin.math.max
 import kotlinx.coroutines.CancellationException
+import com.imageshare.app.diagnostics.DiagnosticEvents
+import dev.tracebox.Tracebox
+import dev.tracebox.api.TraceboxLogger
+import dev.tracebox.api.public
 
 class PresetPipeline(
     private val resolver: ContentResolver,
     private val outputStore: OutputStore,
+    private val logger: TraceboxLogger = Tracebox.log,
 ) : PresetPipelineRunner {
     sealed class Step {
         data object Decoding : Step()
@@ -49,6 +54,35 @@ class PresetPipeline(
     }
 
     override suspend fun run(
+        source: SourceItem,
+        preset: Preset,
+        jobId: String,
+        onProgress: (Step) -> Unit,
+    ): Result {
+        val measurement = logger.performanceStart(DiagnosticEvents.IMAGE,
+            public(preset.format), public(preset.metadata), public(preset.targetSizeBytes != null), public(preset.quality))
+        return try {
+            runImage(source, preset, jobId, onProgress).also { result ->
+                when (result) {
+                    is Result.Success -> {
+                        measurement.success()
+                        logger.performanceEvent(DiagnosticEvents.IMAGE_RESULT,
+                            public(source.sizeBytes ?: -1L), public(result.stored.sizeBytes),
+                            public(result.finalWidth), public(result.finalHeight), public(result.format))
+                    }
+                    is Result.Failure -> measurement.failure()
+                }
+            }
+        } catch (error: CancellationException) {
+            measurement.cancelled()
+            throw error
+        } catch (error: Throwable) {
+            measurement.failure()
+            throw error
+        }
+    }
+
+    private suspend fun runImage(
         source: SourceItem,
         preset: Preset,
         jobId: String,
@@ -196,13 +230,32 @@ class PresetPipeline(
         onProgress: (Step) -> Unit,
         block: suspend () -> T,
     ): StepOutcome<T> = try {
-        onProgress(step)
-        StepOutcome.Value(block())
+        logger.performanceSuspend(step.template()) {
+            onProgress(step)
+            StepOutcome.Value(block())
+        }
     } catch (error: CancellationException) {
         throw error
     } catch (throwable: Throwable) {
+        logger.error(throwable, DiagnosticEvents.IMAGE_FAILED, public(step.stageName()))
         StepOutcome.Failed(Result.Failure(source, throwable, step))
     }
+}
+
+private fun PresetPipeline.Step.template() = when (this) {
+    PresetPipeline.Step.Decoding -> DiagnosticEvents.DECODE
+    PresetPipeline.Step.Resizing -> DiagnosticEvents.RESIZE
+    PresetPipeline.Step.Encoding -> DiagnosticEvents.ENCODE
+    PresetPipeline.Step.ApplyingMetadata -> DiagnosticEvents.METADATA
+    PresetPipeline.Step.Storing -> DiagnosticEvents.STORE
+}
+
+private fun PresetPipeline.Step.stageName() = when (this) {
+    PresetPipeline.Step.Decoding -> "decode"
+    PresetPipeline.Step.Resizing -> "resize"
+    PresetPipeline.Step.Encoding -> "encode"
+    PresetPipeline.Step.ApplyingMetadata -> "metadata"
+    PresetPipeline.Step.Storing -> "store"
 }
 
 interface PresetPipelineRunner {
