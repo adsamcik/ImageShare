@@ -9,9 +9,11 @@
 ## Features
 
 - **Privacy-first**: nothing leaves the device. No telemetry, no analytics, no network calls.
-- **Smart sharing**: top-3 most-used targets + alphabetical fallback, learned from your behavior.
+- **One-tap sharing**: choose a destination, optimize with its settings, and forward automatically.
+- **Stable quick access**: five frequent apps keep their positions, with an alphabetical full list.
+- **Per-app optimization**: fast messaging defaults, saved presets, and optional smart metadata stripping.
 - **Format conversion**: JPEG, PNG, and WebP in the shipping app.
-- **Quality presets**: Email (200 KB target), Web (1 MB target), Original, custom.
+- **Quality presets**: Small file, Best quality, Social upload, Email (200 KB target), and custom dimensions.
 - **Metadata control**: strip all, preserve orientation-safe subset, or keep all.
 - **Transform API**: other apps can leverage ImageShare's pipeline without users leaving them. See [`docs/transform-api/`](./docs/transform-api/).
 
@@ -39,7 +41,7 @@ Two sample host apps are available in [`samples/`](./samples/):
 | `:app` | Main Android app |
 | `:core:io` | Storage + URI handling primitives |
 | `:core:processing` | Decode / resize / encode pipeline |
-| `:feature:preset` | Preset selection UI + smart-sharing chooser |
+| `:feature:preset` | Preset models, defaults, and storage |
 | `:sdk:imageshare-api` | Public SDK wrapper for third-party hosts |
 | `:samples:minimal-host` | Minimal Transform API sample |
 | `:samples:picker-host` | Picker-driven Transform API sample |

@@ -5,6 +5,24 @@ All notable changes to ImageShare are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/)
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- Destination-first, one-tap optimization and forwarding with saved per-app presets and optional smart metadata stripping.
+- Fast defaults for common messaging apps and five persistent quick-access slots that retain their order as usage changes.
+
+### Changed
+
+- One-tap sharing is enabled by default; existing explicit opt-outs retain manual processing.
+- Share targets use app names and icons, load visible icons asynchronously, and exclude unavailable or permission-protected activities.
+
+### Fixed
+
+- Prevent automatic forwarding of incomplete intake or partially failed destination batches.
+- Wait for a resumed screen before launching a destination, and retain output after failed or incompatible launches.
+- Release decoded and resized bitmap memory immediately after encoding, including error and cancellation paths.
+
 ## [0.1.0] - 2026-07-27
 
 First public ImageShare prerelease. Signed APKs are distributed from the GitHub release page.
