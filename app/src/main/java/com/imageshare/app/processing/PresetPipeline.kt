@@ -58,13 +58,23 @@ class PresetPipeline(
             is StepOutcome.Value -> outcome.value
             is StepOutcome.Failed -> return outcome.failure
         }
-        val bitmap = when (val outcome = resize(source, preset.resize, decoded, onProgress)) {
-            is StepOutcome.Value -> outcome.value
-            is StepOutcome.Failed -> return outcome.failure
-        }
-        val encoded = when (val outcome = encode(source, preset, decoded.hadAlpha, bitmap, onProgress)) {
-            is StepOutcome.Value -> outcome.value
-            is StepOutcome.Failed -> return outcome.failure
+        val encoded = try {
+            val bitmap = when (val outcome = resize(source, preset.resize, decoded, onProgress)) {
+                is StepOutcome.Value -> outcome.value
+                is StepOutcome.Failed -> return outcome.failure
+            }
+            try {
+                when (val outcome = encode(source, preset, decoded.hadAlpha, bitmap, onProgress)) {
+                    is StepOutcome.Value -> outcome.value
+                    is StepOutcome.Failed -> return outcome.failure
+                }
+            } finally {
+                // The bytes own the result now. Release native pixel memory before metadata IO
+                // and the next image, including encode failures and cancellation.
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        } finally {
+            if (!decoded.bitmap.isRecycled) decoded.bitmap.recycle()
         }
         val finalBytes = when (val outcome = applyMetadata(source, preset.metadata, encoded, onProgress)) {
             is StepOutcome.Value -> outcome.value

@@ -34,6 +34,8 @@ import com.imageshare.app.data.toSourceItem
 import com.imageshare.app.processing.BatchOrchestrator
 import com.imageshare.app.saving.PersistentSaver
 import com.imageshare.app.sharing.AutoProcessOnShareSettings
+import com.imageshare.app.sharing.AppShareSettings
+import com.imageshare.app.sharing.AppShareConfiguration
 import com.imageshare.app.sharing.SharingTarget
 import com.imageshare.app.sharing.SharingTargetsRepository
 import com.imageshare.core.io.MediaStoreSaver
@@ -102,6 +104,7 @@ class MainViewModel(
     private val sharingTargetsRepository: SharingTargetsRepository = AppContainer.sharingTargetsRepository,
     private val autoProcessOnShareSettings: AutoProcessOnShareSettings = AppContainer.autoProcessOnShareSettings,
     private val manifestDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val appShareSettings: AppShareSettings = AppContainer.appShareSettings,
 ) : ViewModel() {
     private val sharedSources = MutableStateFlow<List<SourceItem>>(emptyList())
     private val pickedSources = MutableStateFlow<List<SourceItem>>(emptyList())
@@ -113,7 +116,14 @@ class MainViewModel(
     private val _shownComparison = MutableStateFlow<ComparisonState?>(null)
     private val _customOverride = MutableStateFlow<CustomOverride?>(null)
     private val _runInBackground = MutableStateFlow(false)
-    private val _autoProcessOnShare = MutableStateFlow(false)
+    private val _autoProcessOnShare = MutableStateFlow(true)
+    private val mutableDestinationRequest = MutableStateFlow<List<SourceItem>>(emptyList())
+    val destinationRequest = mutableDestinationRequest.asStateFlow()
+    private var selectedDestination: ComponentName? = null
+    private var systemDestination = false
+    private var hasActivatedSharedSession = false
+    private var destinationSelectionJob: Job? = null
+    private val destinationPreset = MutableStateFlow<Preset?>(null)
     private val mutableSelectedPresetId = MutableStateFlow(DefaultPresets.DEFAULT_PRESET_ID)
     private var userSelectedPresetThisSession = false
     private var currentBatchJob: Job? = null
@@ -150,8 +160,10 @@ class MainViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val autoProcessOnShare: StateFlow<Boolean> = _autoProcessOnShare.asStateFlow()
 
-    val effectivePreset: StateFlow<Preset?> = combine(selectedPreset, customOverride) { base, override ->
-        if (base == null) {
+    val effectivePreset: StateFlow<Preset?> = combine(selectedPreset, customOverride, destinationPreset) { base, override, destination ->
+        if (destination != null) {
+            destination
+        } else if (base == null) {
             null
         } else if (override == null) {
             base
@@ -205,7 +217,8 @@ class MainViewModel(
     fun onPresetSelected(presetId: String) {
         // A conversion owns an immutable preset snapshot. Defer setting changes until it finishes
         // so the visible controls cannot imply that a running batch has changed configuration.
-        if (hasActiveBatch()) return
+        if (hasActiveBatch() || destinationSelectionJob?.isActive == true) return
+        destinationPreset.value = null
         userSelectedPresetThisSession = true
         mutableSelectedPresetId.value = presetId
         invalidateFinishedResult()
@@ -215,7 +228,8 @@ class MainViewModel(
     }
 
     fun onCustomOverride(override: CustomOverride?) {
-        if (hasActiveBatch()) return
+        if (hasActiveBatch() || destinationSelectionJob?.isActive == true) return
+        destinationPreset.value = null
         invalidateFinishedResult()
         _customOverride.value = override
     }
@@ -235,6 +249,52 @@ class MainViewModel(
     fun recordSharingTarget(componentName: ComponentName) {
         viewModelScope.launch {
             sharingTargetsRepository.recordSelection(componentName)
+        }
+    }
+
+    suspend fun updateAvailableSharingTargets(components: List<ComponentName>) =
+        sharingTargetsRepository.updateAvailableTargets(components)
+
+    suspend fun appConfiguration(packageName: String) = appShareSettings.get(packageName)
+
+    suspend fun saveAppConfiguration(packageName: String, configuration: AppShareConfiguration) =
+        appShareSettings.set(packageName, configuration)
+
+    fun onChooseDestination() {
+        if (hasActiveBatch() || destinationSelectionJob?.isActive == true) return
+        val current = sharedSources.value + pickedSources.value
+        if (current.isEmpty()) return
+        invalidateFinishedResult()
+        mutableDestinationRequest.value = current
+    }
+
+    fun onDestinationChooserDismissed() {
+        mutableDestinationRequest.value = emptyList()
+    }
+
+    /** One tap snapshots the app settings, processes once, and creates an explicit share intent. */
+    fun onDestinationSelected(componentName: ComponentName?) {
+        val current = mutableDestinationRequest.value
+        if (current.isEmpty() || hasActiveBatch() || destinationSelectionJob?.isActive == true) return
+        val jobId = activeSharedJobId
+        mutableDestinationRequest.value = emptyList()
+        destinationSelectionJob = viewModelScope.launch {
+            try {
+                val global = resolveAutoProcessPreset() ?: return@launch
+                val preset = if (componentName == null) global else appShareSettings.resolve(componentName.packageName, global,
+                    preferGlobal = userSelectedPresetThisSession || _customOverride.value != null)
+                if (activeSharedJobId != jobId || current != sharedSources.value + pickedSources.value) return@launch
+                selectedDestination = componentName
+                systemDestination = componentName == null
+                destinationPreset.value = preset
+                startProcessingFor(current, preset, jobId)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w(TAG, "Unable to load destination configuration", error)
+                selectedDestination = null
+                mutableDestinationRequest.value = current
+            }
         }
     }
 
@@ -309,6 +369,10 @@ class MainViewModel(
 
     fun onClearSources() {
         if (hasActiveBatch()) return
+        destinationSelectionJob?.cancel()
+        selectedDestination = null
+        destinationPreset.value = null
+        mutableDestinationRequest.value = emptyList()
         discardActiveSharedJob()
         restoredShareReady = false
         sharedSources.value = emptyList()
@@ -344,6 +408,10 @@ class MainViewModel(
     }
 
     fun onProcessAndShare() {
+        systemDestination = false
+        mutableDestinationRequest.value = emptyList()
+        selectedDestination = null
+        destinationPreset.value = null
         startProcessingFor(sources.value)
     }
 
@@ -397,6 +465,7 @@ class MainViewModel(
     }
 
     fun onCancelBatch() {
+        selectedDestination = null
         val workJobId = activeWorkJobId
         if (workJobId != null) {
             // Keep observing until WorkManager finishes cancellation. The worker flushes its latest
@@ -479,10 +548,19 @@ class MainViewModel(
     /** The chooser was dismissed or could not open; keep the completed result available to retry. */
     fun onPendingShareDismissed() {
         mutablePendingShareIntent.value = null
+        selectedDestination = null
+    }
+
+    fun onDirectShareFailed() {
+        selectedDestination = null
+        mutablePendingShareIntent.value = mutablePendingShareIntent.value?.let { Intent(it).setComponent(null) }
     }
 
     /** A direct sharing target accepted the outbound intent, so the next inbound share may appear. */
     fun onShareTargetLaunched() {
+        selectedDestination = null
+        destinationPreset.value = null
+        mutableDestinationRequest.value = emptyList()
         restoredShareReady = false
         mutablePendingShareIntent.value = null
         discardActiveSharedJob()
@@ -595,7 +673,8 @@ class MainViewModel(
         deferActivationUntilRecoveryCompletes: Boolean = false,
     ) {
         val staged = repository.stage(jobId, uris)
-        if (staged.isEmpty()) {
+        // A partial intake must not quietly become a smaller automatic share.
+        if (staged.isEmpty() || staged.size != uris.size) {
             if (canShowIntakeFailure()) {
                 mutableProcessingState.value = ProcessingState.IntakeFailed
             } else if (restoringBackgroundBatch) {
@@ -672,9 +751,18 @@ class MainViewModel(
     }
 
     private fun activateStagedShare(incoming: StagedShare) {
+        systemDestination = false
         // An external share is a new session. Never silently include images that were selected
         // during a previous picker session.
         activeSharedJobId = incoming.jobId
+        if (hasActivatedSharedSession) {
+            userSelectedPresetThisSession = false
+            _customOverride.value = null
+        }
+        hasActivatedSharedSession = true
+        selectedDestination = null
+        destinationPreset.value = null
+        mutableDestinationRequest.value = emptyList()
         restoredShareReady = false
         sharedSources.value = incoming.sources
         pickedSources.value = emptyList()
@@ -683,21 +771,7 @@ class MainViewModel(
         // Keep the queued manifest until this share is explicitly discarded or handed off. It
         // protects the staged inputs during manual editing and foreground processing.
         if (incoming.shouldAutoProcess) {
-            startAutoProcessingFor(incoming)
-        }
-    }
-
-    private fun startAutoProcessingFor(incoming: StagedShare) {
-        viewModelScope.launch {
-            val preset = resolveAutoProcessPreset() ?: return@launch
-            if (
-                activeSharedJobId == incoming.jobId &&
-                sharedSources.value == incoming.sources &&
-                pickedSources.value.isEmpty() &&
-                mutableProcessingState.value == ProcessingState.Idle
-            ) {
-                startProcessingFor(incoming.sources, preset, jobIdOverride = incoming.jobId)
-            }
+            mutableDestinationRequest.value = incoming.sources
         }
     }
 
@@ -1251,7 +1325,9 @@ class MainViewModel(
             sourceIndices = sourceIndices,
         )
         mutableProcessingState.value = done
-        if (done.alphaConflictCount == 0) {
+        // Never forward an incomplete batch silently after a destination tap.
+        if (done.alphaConflictCount == 0 &&
+            ((selectedDestination == null && !systemDestination) || results.all { it is PresetPipeline.Result.Success })) {
             emitShareFor(results)
             if (mutablePendingShareIntent.value == null) {
                 if (hasDiscardableTerminalSharedFailure() && stagedSharesWaitingForHandoff.isNotEmpty()) {
@@ -1267,6 +1343,8 @@ class MainViewModel(
         val stored = results.filterIsInstance<PresetPipeline.Result.Success>().map { it.stored }
         if (stored.isNotEmpty()) {
             mutablePendingShareIntent.value = shareLauncher.buildShareIntent(appContext, stored)
+                .setComponent(selectedDestination)
+                .putExtra(EXTRA_SYSTEM_SHARE, systemDestination)
         }
     }
     private fun finishCancellation(
@@ -1321,6 +1399,7 @@ class MainViewModel(
 }
 
 private const val TAG = "MainViewModel"
+internal const val EXTRA_SYSTEM_SHARE = "com.imageshare.app.SYSTEM_SHARE"
 private const val CANCELLATION_MANIFEST_POLL_ATTEMPTS = 5
 private const val CANCELLATION_MANIFEST_POLL_DELAY_MILLIS = 50L
 

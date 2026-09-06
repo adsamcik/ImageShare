@@ -8,6 +8,10 @@ import android.net.Uri
 import android.os.Build
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.exifinterface.media.ExifInterface
+import com.imageshare.app.sharing.AppShareConfiguration
+import com.imageshare.app.sharing.resolveAppSharePreset
+import com.imageshare.feature.preset.MetadataPolicy
 import com.imageshare.core.io.OutputStore
 import com.imageshare.core.io.SourceItem
 import com.imageshare.core.processing.EncodeFormat
@@ -26,6 +30,46 @@ import org.junit.runner.RunWith
 class PresetPipelineInstrumentedTest {
     private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
     private val pipeline = PresetPipeline(context.contentResolver, OutputStore(context.cacheDir))
+
+    @Test
+    fun messagingSmartStripResizesAndRemovesSensitiveExifWithoutChangingSource() = runBlocking {
+        val original = writeFixture("messaging-private.jpg", 3000, 2000, Bitmap.CompressFormat.JPEG)
+        ExifInterface(original).apply {
+            setLatLong(50.0, 14.0)
+            setAttribute(ExifInterface.TAG_MAKE, "Private camera")
+            setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2026:09:06 12:00:00")
+            saveAttributes()
+        }
+        val preset = resolveAppSharePreset("com.whatsapp", DefaultPresets.SmallFile,
+            AppShareConfiguration(metadata = MetadataPolicy.PreserveSafe))
+        val result = pipeline.run(sourceItem(original), preset, "messaging-smart-strip") as PresetPipeline.Result.Success
+        assertEquals(EncodeFormat.JPEG, result.format)
+        assertEquals(2048, max(result.finalWidth, result.finalHeight))
+        val outputExif = ExifInterface(result.stored.file)
+        assertEquals(null, outputExif.latLong)
+        assertEquals(null, outputExif.getAttribute(ExifInterface.TAG_MAKE))
+        assertEquals("2026:09:06 12:00:00", outputExif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL))
+        assertTrue(ExifInterface(original).latLong != null)
+        assertTrue(result.stored.sizeBytes < original.length())
+    }
+
+    @Test
+    fun messagingTransparentImageUsesPngWithoutAnAlphaConflict() = runBlocking {
+        val original = File(context.cacheDir, "messaging-transparent.png")
+        val bitmap = Bitmap.createBitmap(640, 480, Bitmap.Config.ARGB_8888)
+        bitmap.setPixel(0, 0, Color.RED)
+        original.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        bitmap.recycle()
+        val preset = resolveAppSharePreset("org.thoughtcrime.securesms", DefaultPresets.SmallFile, AppShareConfiguration())
+        val result = pipeline.run(sourceItem(original), preset, "messaging-alpha") as PresetPipeline.Result.Success
+        assertEquals(EncodeFormat.PNG, result.format)
+        val output = BitmapFactory.decodeFile(result.stored.file.absolutePath)
+        try {
+            assertEquals(0, Color.alpha(output.getPixel(1, 1)))
+        } finally {
+            output.recycle()
+        }
+    }
 
     @Test
     fun webpSourceFullPipelineRoundTrip() = runBlocking {

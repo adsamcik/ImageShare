@@ -35,9 +35,15 @@ class DataStoreSharingTargetsRepository(
         dataStore.data.map { prefs ->
             val usage = prefs[USAGE_KEY].orEmpty().decodeTargets()
             val slots = prefs[SLOTS_KEY].orEmpty().decodeComponents()
-            val byComponent = usage.associateBy { it.componentName }
-            (slots.map { byComponent[it] ?: SharingTarget(it, 0, 0) } +
-                usage.sortedWith(targetOrdering).filter { it.componentName !in slots }).take(k.coerceAtLeast(0))
+            val byPackage = usage.groupBy { it.componentName.packageName }
+            (slots.map { component ->
+                val history = byPackage[component.packageName].orEmpty()
+                SharingTarget(component,
+                    history.sumOf { it.count.toLong() }.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(),
+                    history.maxOfOrNull { it.lastUsedAt } ?: 0L)
+            } + usage.sortedWith(targetOrdering).filter { target ->
+                slots.none { it.packageName == target.componentName.packageName }
+            }).take(k.coerceAtLeast(0))
         }
 
     override suspend fun updateAvailableTargets(components: List<ComponentName>) {
@@ -89,7 +95,7 @@ class DataStoreSharingTargetsRepository(
 class AutoProcessOnShareSettings(
     private val dataStore: DataStore<Preferences>,
 ) {
-    val enabled: Flow<Boolean> = dataStore.data.map { prefs -> prefs[AUTO_PROCESS_KEY] ?: false }
+    val enabled: Flow<Boolean> = dataStore.data.map { prefs -> prefs[AUTO_PROCESS_KEY] ?: true }
 
     suspend fun isEnabled(): Boolean = enabled.first()
 

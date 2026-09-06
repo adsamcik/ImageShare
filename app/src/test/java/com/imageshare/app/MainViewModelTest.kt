@@ -3,6 +3,7 @@
 package com.imageshare.app
 
 import android.content.ContentProvider
+import android.content.ComponentName
 import android.content.ContentValues
 import android.content.Intent
 import android.database.Cursor
@@ -14,6 +15,10 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
+import androidx.datastore.preferences.core.preferencesOf
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import com.imageshare.app.sharing.AppShareSettings
+import com.imageshare.app.sharing.AppShareConfiguration
 import com.imageshare.app.data.BatchManifestDao
 import com.imageshare.app.data.BatchManifestEntity
 import com.imageshare.app.data.BatchManifestFailureCode
@@ -88,6 +93,70 @@ class MainViewModelTest {
         width = 100,
         height = 80,
     )
+
+    @Test
+    fun destinationTapUsesSavedSnapshotOnceAndFailedLaunchKeepsOutput() = runTest(mainDispatcherRule.dispatcher) {
+        val context = RuntimeEnvironment.getApplication()
+        val store = FakePreferencesDataStore()
+        val settings = AppShareSettings(store)
+        val snapshot = DefaultPresets.Email.copy(resize = ResizeMode.LongEdge(640))
+        settings.set("com.whatsapp", AppShareConfiguration(preset = snapshot))
+        val gate = CompletableDeferred<Unit>()
+        val processed = mutableListOf<Preset>()
+        val viewModel = viewModel(context, sharingDataStore = store) { before, preset, _ ->
+            processed += preset
+            gate.await()
+            success(context, preset, before)
+        }
+        stage(viewModel, source)
+        val destination = ComponentName("com.whatsapp", "ShareActivity")
+        viewModel.onDestinationSelected(destination)
+        viewModel.onDestinationSelected(destination)
+        advanceUntilIdle()
+        settings.set("com.whatsapp", AppShareConfiguration(preset = DefaultPresets.BestQuality))
+        gate.complete(Unit)
+        advanceUntilIdle()
+        assertEquals(listOf(snapshot), processed)
+        assertEquals(destination, viewModel.pendingShareIntent.value?.component)
+        val stream = viewModel.pendingShareIntent.value?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+        viewModel.onDirectShareFailed()
+        assertEquals(null, viewModel.pendingShareIntent.value?.component)
+        assertEquals(stream, viewModel.pendingShareIntent.value?.getParcelableExtra<Uri>(Intent.EXTRA_STREAM))
+        assertEquals(listOf(source), viewModel.sources.value)
+    }
+
+    @Test
+    fun destinationFlowDoesNotAutomaticallyForwardPartiallyFailedBatch() = runTest(mainDispatcherRule.dispatcher) {
+        val context = RuntimeEnvironment.getApplication()
+        val second = source.copy(uri = Uri.parse("content://images/two"))
+        val viewModel = viewModel(context, sharingDataStore = FakePreferencesDataStore()) { before, preset, _ ->
+            if (before == source) success(context, preset, before)
+            else PresetPipeline.Result.Failure(before, IllegalArgumentException("corrupt"), PresetPipeline.Step.Decoding)
+        }
+        stage(viewModel, source, second)
+        viewModel.onDestinationSelected(ComponentName("com.whatsapp", "ShareActivity"))
+        advanceUntilIdle()
+        assertTrue(viewModel.processingState.value is ProcessingState.Done)
+        assertEquals(null, viewModel.pendingShareIntent.value)
+        viewModel.onShareReadyOutputs()
+        assertEquals(Intent.ACTION_SEND, viewModel.pendingShareIntent.value?.action)
+    }
+
+    @Test
+    fun incompleteIntakeNeverOffersAnAutomaticShareOfOnlyReadableImages() = runTest(mainDispatcherRule.dispatcher) {
+        val context = RuntimeEnvironment.getApplication()
+        val manifest = ObservingBatchManifestDao(batchManifestDao())
+        val viewModel = viewModel(context, manifestDao = manifest, sharingDataStore = FakePreferencesDataStore()) {
+                before, preset, _ -> success(context, preset, before)
+        }
+        awaitInitialEmptyRecovery(manifest)
+        viewModel.stageSharedUris("partial-intake", listOf(source.uri, Uri.parse("content://images/missing")),
+            FakeSharedIntakeRepository(listOf(source)))
+        advanceUntilIdle()
+        assertEquals(ProcessingState.IntakeFailed, viewModel.processingState.value)
+        assertTrue(viewModel.destinationRequest.value.isEmpty())
+        assertTrue(viewModel.sources.value.isEmpty())
+    }
 
     @Test
     fun processAndShareTransitionsFromIdleToRunningToDone() = runTest(mainDispatcherRule.dispatcher) {
@@ -549,7 +618,7 @@ class MainViewModelTest {
     }
 
     @Test
-    fun autoProcessOnShareStartsProcessingAfterStagingSharedUris() = runTest(mainDispatcherRule.dispatcher) {
+    fun automaticShareWaitsForDestinationThenProcessesAndTargetsIntent() = runTest(mainDispatcherRule.dispatcher) {
         val context = RuntimeEnvironment.getApplication()
         val events = mutableListOf<Intent>()
         val viewModel = viewModel(context) { before, preset, _ -> success(context, preset, before) }
@@ -560,8 +629,14 @@ class MainViewModelTest {
         stage(viewModel, source)
         advanceUntilIdle()
 
+        assertEquals(ProcessingState.Idle, viewModel.processingState.value)
+        assertEquals(listOf(source), viewModel.destinationRequest.value)
+        val destination = ComponentName("com.whatsapp", "ShareActivity")
+        viewModel.onDestinationSelected(destination)
+        advanceUntilIdle()
         assertTrue(viewModel.processingState.value is ProcessingState.Done)
         assertEquals(Intent.ACTION_SEND, events.single().action)
+        assertEquals(destination, events.single().component)
         eventJob.cancel()
     }
 
@@ -573,6 +648,7 @@ class MainViewModelTest {
         advanceUntilIdle()
 
         stage(viewModel, source)
+        viewModel.onDestinationSelected(ComponentName("com.whatsapp", "ShareActivity"))
         advanceUntilIdle()
 
         assertTrue(viewModel.processingState.value is ProcessingState.Done)
@@ -594,6 +670,7 @@ class MainViewModelTest {
         viewModel.onAutoProcessOnShareChanged(true)
 
         stage(viewModel, source)
+        viewModel.onDestinationSelected(ComponentName("com.whatsapp", "ShareActivity"))
         mainDispatcherRule.dispatcher.scheduler.advanceUntilIdle()
         stage(viewModel, second)
         assertEquals(listOf(source), viewModel.sources.value)
@@ -1008,6 +1085,8 @@ class MainViewModelTest {
         val eventJob = launch { viewModel.shareEvents.collect { events.add(it) } }
 
         stage(viewModel, source)
+        assertEquals(listOf(source), viewModel.destinationRequest.value)
+        viewModel.onDestinationSelected(ComponentName("com.example.chat", "ShareActivity"))
         advanceUntilIdle()
 
         assertTrue(viewModel.processingState.value is ProcessingState.Done)
@@ -1040,6 +1119,9 @@ class MainViewModelTest {
 
         persistedDefault.complete(DefaultPresets.BestQuality.id)
         awaitInitialEmptyRecovery(manifestDao, expectedForJobReads = 2)
+
+        viewModel.onDestinationSelected(ComponentName("com.example.chat", "ShareActivity"))
+        advanceUntilIdle()
 
         assertEquals(DefaultPresets.BestQuality.id, processedPreset.await().id)
     }
@@ -1228,7 +1310,9 @@ class MainViewModelTest {
     private fun viewModel(
         context: android.content.Context,
         scheduler: BatchWorkScheduler = FakeBatchWorkScheduler(),
-        sharingDataStore: DataStore<Preferences> = FakePreferencesDataStore(),
+        sharingDataStore: DataStore<Preferences> = FakePreferencesDataStore(
+            preferencesOf(booleanPreferencesKey("auto_process_on_share") to false),
+        ),
         manifestDao: BatchManifestDao = batchManifestDao(),
         presetRepository: PresetRepository = FakePresetRepository(),
         intakeRepositoryFactory: (android.content.ContentResolver, File) -> SharedIntakeRepository =
@@ -1248,6 +1332,7 @@ class MainViewModelTest {
             sharingTargetsRepository = DataStoreSharingTargetsRepository(sharingDataStore),
             autoProcessOnShareSettings = AutoProcessOnShareSettings(sharingDataStore),
             manifestDispatcher = mainDispatcherRule.dispatcher,
+            appShareSettings = AppShareSettings(sharingDataStore),
         )
     }
 

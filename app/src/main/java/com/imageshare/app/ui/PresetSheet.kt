@@ -112,6 +112,7 @@ import coil.size.Precision
 import com.imageshare.app.AlphaConflictStrategy
 import com.imageshare.app.ComparisonState
 import com.imageshare.app.MainViewModel
+import com.imageshare.app.EXTRA_SYSTEM_SHARE
 import com.imageshare.app.ProcessingState
 import com.imageshare.app.R
 import com.imageshare.app.SaveStatus
@@ -129,6 +130,11 @@ import com.imageshare.feature.preset.ResizeMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.imageshare.app.sharing.messagingPackages
+import com.imageshare.app.sharing.AppShareConfiguration
 
 @Composable
 fun MainScreen(
@@ -148,6 +154,10 @@ fun MainScreen(
     val recentsUris by viewModel.recentsUris.collectAsState()
     val shownComparison by viewModel.shownComparison.collectAsState()
     val pendingShareIntent by viewModel.pendingShareIntent.collectAsState()
+    val destinationRequest by viewModel.destinationRequest.collectAsState()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var configuringTarget by remember { mutableStateOf<ResolveInfoEntry?>(null) }
+    var appConfiguration by remember { mutableStateOf<AppShareConfiguration?>(null) }
     var showLicenses by remember { mutableStateOf(false) }
     var showPrivacyPolicy by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -190,19 +200,59 @@ fun MainScreen(
         }
     }
 
-    LaunchedEffect(pendingShareIntent) {
-        val shareIntent = pendingShareIntent ?: return@LaunchedEffect
-        val targets = withContext(Dispatchers.IO) { context.queryShareTargets(shareIntent) }
-        shareTargets = targets
-        if (targets.isEmpty()) {
-            runCatching {
-                context.startActivity(Intent.createChooser(shareIntent, null))
-            }.onFailure { error ->
-                error.handleShareLaunchFailure(::showNoShareTargetSnackbar)
+    LaunchedEffect(destinationRequest) {
+        if (destinationRequest.isEmpty()) return@LaunchedEffect
+        shareTargets = emptyList()
+        val probe = Intent(if (destinationRequest.size == 1) Intent.ACTION_SEND else Intent.ACTION_SEND_MULTIPLE)
+            .setType("image/*")
+        shareTargets = withContext(Dispatchers.IO) { context.queryShareTargets(probe) }
+        viewModel.updateAvailableSharingTargets(shareTargets.initialSlotOrder())
+    }
+    LaunchedEffect(viewModel, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            viewModel.pendingShareIntent.collect { shareIntent ->
+                if (shareIntent != null) {
+                    val component = shareIntent.component
+                    if (component != null) {
+                        try {
+                            var launchedComponent = component
+                            val consumedByTest = launchTargetInterceptor?.invoke(component) == true
+                            if (!consumedByTest) {
+                                val compatible = withContext(Dispatchers.IO) {
+                                    context.queryShareTargets(Intent(shareIntent).setComponent(null)
+                                        .setPackage(component.packageName), deduplicateApps = false)
+                                }
+                                launchedComponent = compatible.firstOrNull { it.componentName == component }?.componentName
+                                    ?: compatible.firstOrNull()?.componentName ?: throw ActivityNotFoundException()
+                                context.startActivity(Intent(shareIntent).setComponent(launchedComponent))
+                            }
+                            viewModel.recordSharingTarget(launchedComponent)
+                            completePendingShareHandoff()
+                        } catch (_: ActivityNotFoundException) {
+                            viewModel.onDirectShareFailed()
+                            showNoShareTargetSnackbar()
+                        } catch (_: SecurityException) {
+                            viewModel.onDirectShareFailed()
+                            showNoShareTargetSnackbar()
+                        }
+                    } else if (shareIntent.getBooleanExtra(EXTRA_SYSTEM_SHARE, false)) {
+                        try {
+                            context.startActivity(Intent.createChooser(shareIntent, null))
+                            dismissPendingShare()
+                        } catch (_: ActivityNotFoundException) {
+                            dismissPendingShare()
+                            showNoShareTargetSnackbar()
+                        } catch (_: SecurityException) {
+                            dismissPendingShare()
+                            showNoShareTargetSnackbar()
+                        }
+                    } else {
+                        shareTargets = withContext(Dispatchers.IO) { context.queryShareTargets(shareIntent) }
+                        viewModel.updateAvailableSharingTargets(shareTargets.initialSlotOrder())
+                        smartChooserVisible = true
+                    }
+                }
             }
-            dismissPendingShare()
-        } else {
-            smartChooserVisible = true
         }
     }
     LaunchedEffect(viewModel) {
@@ -277,14 +327,11 @@ fun MainScreen(
             onRecentSelected = viewModel::onRecentSelected,
             onRecentRemoved = viewModel::onRecentRemoved,
             onProcessAndShare = {
-                viewModel.onProcessAndShareRequestingNotificationsIfNeeded(
+                if (autoProcessOnShare) viewModel.onChooseDestination()
+                else viewModel.onProcessAndShareRequestingNotificationsIfNeeded(
                     postNotificationsGranted = context.hasPostNotificationsPermission(),
                     requestPostNotifications = {
-                        runCatching {
-                            postNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }.onFailure {
-                            viewModel.onPostNotificationsPermissionResult(false)
-                        }
+                        postNotificationsPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                     },
                 )
             },
@@ -300,11 +347,16 @@ fun MainScreen(
         )
     }
 
-    if (smartChooserVisible && pendingShareIntent != null) {
+    if (destinationRequest.isNotEmpty() || (smartChooserVisible && pendingShareIntent != null)) {
+        val beforeProcessing = destinationRequest.isNotEmpty()
         SmartShareChooser(
             topTargets = topSharingTargets,
             allTargets = shareTargets,
             onTargetSelected = { componentName ->
+                if (beforeProcessing) {
+                    viewModel.onDestinationSelected(componentName)
+                    return@SmartShareChooser
+                }
                 val shareIntent = pendingShareIntent ?: return@SmartShareChooser
                 runCatching {
                     val consumedByTest = launchTargetInterceptor?.invoke(componentName) == true
@@ -319,6 +371,10 @@ fun MainScreen(
                 }
             },
             onMoreClicked = {
+                if (beforeProcessing) {
+                    viewModel.onDestinationChooserDismissed()
+                    return@SmartShareChooser
+                }
                 val shareIntent = pendingShareIntent ?: return@SmartShareChooser
                 runCatching {
                     context.startActivity(Intent.createChooser(shareIntent, null))
@@ -330,42 +386,87 @@ fun MainScreen(
                     error.handleShareLaunchFailure(::showNoShareTargetSnackbar)
                 }
             },
-            onDismiss = ::dismissPendingShare,
+            onDismiss = {
+                viewModel.onDestinationChooserDismissed()
+                dismissPendingShare()
+            },
+            beforeProcessing = beforeProcessing,
+            onSystemShare = if (beforeProcessing) { { viewModel.onDestinationSelected(null) } } else null,
+            onConfigureTarget = if (beforeProcessing) { component ->
+                configuringTarget = shareTargets.firstOrNull { it.componentName == component }
+                appConfiguration = null
+            } else null,
         )
+    }
+    LaunchedEffect(configuringTarget) {
+        val target = configuringTarget ?: return@LaunchedEffect
+        try {
+            appConfiguration = viewModel.appConfiguration(target.componentName.packageName)
+        } catch (_: java.io.IOException) {
+            configuringTarget = null
+            snackbarHostState.showSnackbar(context.getString(R.string.save_status_failed))
+        }
+    }
+    configuringTarget?.let { target ->
+        appConfiguration?.let { configuration ->
+            AppShareSettingsDialog(
+                target = target, configuration = configuration, presets = presets,
+                currentPreset = effectivePreset,
+                onDismiss = { configuringTarget = null },
+                onSave = { updated ->
+                    coroutineScope.launch {
+                        try {
+                            viewModel.saveAppConfiguration(target.componentName.packageName, updated)
+                            configuringTarget = null
+                        } catch (_: java.io.IOException) {
+                            snackbarHostState.showSnackbar(context.getString(R.string.save_status_failed))
+                        }
+                    }
+                },
+            )
+        }
     }
 }
 
 private fun Throwable.handleShareLaunchFailure(onActivityNotFound: () -> Unit) {
-    if (this is ActivityNotFoundException) {
+    if (this is ActivityNotFoundException || this is SecurityException) {
         onActivityNotFound()
     } else {
         throw this
     }
 }
 
+private fun List<ResolveInfoEntry>.initialSlotOrder(): List<ComponentName> = sortedWith(
+    compareBy<ResolveInfoEntry> { if (it.componentName.packageName in messagingPackages) 0 else 1 }
+        .thenBy { it.displayName.lowercase() }.thenBy { it.componentName.flattenToString() },
+).map { it.componentName }
+
 private fun android.content.Context.hasPostNotificationsPermission(): Boolean =
     Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
 @Suppress("DEPRECATION")
-private fun android.content.Context.queryShareTargets(intent: Intent): List<ResolveInfoEntry> =
+private fun android.content.Context.queryShareTargets(intent: Intent, deduplicateApps: Boolean = true): List<ResolveInfoEntry> =
     packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
         .mapNotNull { resolveInfo ->
             val activityInfo = resolveInfo.activityInfo ?: return@mapNotNull null
-            if (activityInfo.packageName == packageName) return@mapNotNull null
+            if (activityInfo.packageName == packageName || !activityInfo.exported || !activityInfo.enabled) return@mapNotNull null
+            val requiredPermission = activityInfo.permission
+            if (requiredPermission != null && checkSelfPermission(requiredPermission) != PackageManager.PERMISSION_GRANTED) {
+                return@mapNotNull null
+            }
             ResolveInfoEntry(
                 componentName = ComponentName(activityInfo.packageName, activityInfo.name),
-                displayName = resolveInfo.loadLabel(packageManager)?.toString()
+                displayName = activityInfo.applicationInfo?.loadLabel(packageManager)?.toString()
+                    ?: resolveInfo.loadLabel(packageManager)?.toString()
                     ?: activityInfo.loadLabel(packageManager)?.toString()
                     ?: activityInfo.packageName,
-                iconBitmap = runCatching {
-                    resolveInfo.loadIcon(packageManager).toBitmap().asImageBitmap()
-                }.getOrNull(),
+                iconBitmap = null,
             )
         }
-        .distinctBy { it.componentName }
+        .distinctBy { if (deduplicateApps) it.componentName.packageName else it.componentName.flattenToString() }
 
-private fun android.graphics.drawable.Drawable.toBitmap(): Bitmap {
+internal fun android.graphics.drawable.Drawable.toBitmap(): Bitmap {
     if (this is BitmapDrawable && bitmap != null) return bitmap
     val width = intrinsicWidth.takeIf { it > 0 } ?: 48
     val height = intrinsicHeight.takeIf { it > 0 } ?: 48
@@ -933,7 +1034,7 @@ private fun PresetsSection(
 }
 
 @Composable
-private fun PresetSummary(preset: Preset) {
+internal fun PresetSummary(preset: Preset) {
     val description = stringResource(
         R.string.selected_preset_content_description,
         preset.displayName,

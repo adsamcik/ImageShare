@@ -39,6 +39,7 @@ class MainActivityShareIntentTest {
 
     @Before
     fun resetPersistedShareState() = runBlocking {
+        AppContainer.autoProcessOnShareSettings.setEnabled(false)
         val manifestDao = AppContainer.database.batchManifestDao()
         for (jobId in manifestDao.jobIds()) {
             manifestDao.deleteJob(jobId)

@@ -10,6 +10,7 @@ import com.imageshare.app.processing.BatchOrchestrator
 import com.imageshare.app.processing.PresetPipeline
 import com.imageshare.app.saving.PersistentSaver
 import com.imageshare.app.sharing.AutoProcessOnShareSettings
+import com.imageshare.app.sharing.AppShareSettings
 import com.imageshare.app.sharing.DataStoreSharingTargetsRepository
 import com.imageshare.app.sharing.SharingTargetsRepository
 import com.imageshare.core.io.MediaStoreSaver
@@ -76,6 +77,8 @@ object AppContainer {
     val autoProcessOnShareSettings: AutoProcessOnShareSettings by lazy {
         AutoProcessOnShareSettings(settingsDataStore(appContext))
     }
+
+    val appShareSettings: AppShareSettings by lazy { AppShareSettings(settingsDataStore(appContext)) }
 
     fun overrideForTests(
         batchManifestDao: BatchManifestDao? = null,

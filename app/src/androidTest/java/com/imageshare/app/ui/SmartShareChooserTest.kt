@@ -23,6 +23,7 @@ class SmartShareChooserTest {
         val beta = component("beta")
         val gamma = component("gamma")
         val delta = component("delta")
+        val epsilon = component("epsilon")
         var selected: ComponentName? = null
 
         composeRule.setContent {
@@ -32,12 +33,14 @@ class SmartShareChooserTest {
                     SharingTarget(gamma, 5, 3L),
                     SharingTarget(alpha, 2, 2L),
                     SharingTarget(delta, 1, 1L),
+                    SharingTarget(epsilon, 1, 1L),
                 ),
                 allTargets = listOf(
                     ResolveInfoEntry(gamma, "Gamma Mail", null),
                     ResolveInfoEntry(alpha, "Alpha Chat", null),
                     ResolveInfoEntry(beta, "Beta Share", null),
                     ResolveInfoEntry(delta, "Delta Notes", null),
+                    ResolveInfoEntry(epsilon, "Epsilon Chat", null),
                 ),
                 onTargetSelected = { selected = it },
                 onMoreClicked = {},
@@ -46,10 +49,11 @@ class SmartShareChooserTest {
         }
 
         composeRule.onNodeWithText("Share with").assertIsDisplayed()
-        composeRule.onNodeWithText("12 shares").assertIsDisplayed()
-        composeRule.onNodeWithText("5 shares").assertIsDisplayed()
-        composeRule.onNodeWithText("2 shares").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Share to Beta Share, 12 previous shares").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Share to Gamma Mail, 5 previous shares").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Share to Alpha Chat, 2 previous shares").assertIsDisplayed()
         composeRule.onNodeWithText("All apps").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Share to Epsilon Chat, 1 previous shares").assertIsDisplayed()
         composeRule.onAllNodesWithText("Alpha Chat").assertCountEquals(2)
         composeRule.onAllNodesWithText("Beta Share").assertCountEquals(2)
 

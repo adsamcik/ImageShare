@@ -86,6 +86,19 @@ class SharingTargetsRepositoryTest {
     }
 
     @Test
+    fun activityChangesRetainTheAppsSlotAndAccumulateItsHistory() = runTest {
+        val repository = repository()
+        val old = component("chat")
+        val updated = ComponentName(old.packageName, "NewShareActivity")
+        repeat(5) { repository.recordSelection(old) }
+        repository.updateAvailableTargets(listOf(updated))
+        assertEquals(updated, repository.observeTopTargets().first().single().componentName)
+        assertEquals(5, repository.observeTopTargets().first().single().count)
+        repository.recordSelection(updated)
+        assertEquals(6, repository.observeTopTargets().first().single().count)
+    }
+
+    @Test
     fun recordingNewTargetAtCapEvictsOldestNotNewest() = runTest {
         val t0 = 1_000L
         val t1 = 2_000L
