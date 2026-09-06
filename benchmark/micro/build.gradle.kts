@@ -1,12 +1,11 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.benchmark)
 }
 
 android {
     namespace = "com.imageshare.benchmark.micro"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 29

@@ -8,7 +8,7 @@
 
 ## Features
 
-- **Privacy-first**: nothing leaves the device. No telemetry, no analytics, no network calls.
+- **Privacy-first**: image processing and Tracebox crash/performance diagnostics stay on-device. No automatic uploads or network calls; diagnostic exports require explicit review and sharing.
 - **One-tap sharing**: choose a destination, optimize with its settings, and forward automatically.
 - **Stable quick access**: five frequent apps keep their positions, with an alphabetical full list.
 - **Per-app optimization**: fast messaging defaults, saved presets, and optional smart metadata stripping.
@@ -69,7 +69,8 @@ Version 0.1.0 is a public prerelease distributed through GitHub Releases.
 - Sample-host minSdk: 26
 - targetSdk: 36
 - compileSdk: 36
-- Java toolchain: JDK 17
+- Java build runtime: JDK 21 (application bytecode remains Java 17)
+- Tracebox package authentication: see [diagnostics integration](docs/DIAGNOSTICS.md).
 
 ## Contributing
 

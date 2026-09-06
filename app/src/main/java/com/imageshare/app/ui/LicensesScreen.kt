@@ -102,6 +102,12 @@ private data class LicenseEntry(
 
 private val LICENSES = listOf(
     LicenseEntry(
+        "Tracebox",
+        "Tracebox contributors",
+        R.string.license_label_apache_2,
+        "https://github.com/adsamcik/Tracebox",
+    ),
+    LicenseEntry(
         "AndroidX",
         "Copyright 2018-2026 The Android Open Source Project",
         R.string.license_label_apache_2,

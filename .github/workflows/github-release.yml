@@ -10,6 +10,9 @@ on:
 permissions:
   contents: write
 
+env:
+  TRACEBOX_PACKAGES_TOKEN: ${{ secrets.TRACEBOX_PACKAGES_TOKEN }}
+
 concurrency:
   group: github-release-${{ github.ref }}
   cancel-in-progress: false
@@ -23,11 +26,11 @@ jobs:
       - name: Checkout release tag
         uses: actions/checkout@v4
 
-      - name: Set up JDK 17
+      - name: Set up JDK 21
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3

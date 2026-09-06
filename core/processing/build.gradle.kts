@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
 }
 
 val skipNativeJpegBuild = providers.gradleProperty("imageshare.skipNativeJpegBuild")
@@ -22,7 +21,7 @@ val configureNativeBuild = (!skipNativeJpegBuild || !skipNativeAvifBuild) && gra
 
 android {
     namespace = "com.imageshare.core.processing"
-    compileSdk = 36
+    compileSdk = 37
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {

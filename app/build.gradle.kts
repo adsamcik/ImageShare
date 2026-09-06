@@ -2,7 +2,6 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.baselineprofile)
     alias(libs.plugins.ksp)
@@ -29,7 +28,7 @@ val releaseSigningConfigured = releaseSigningValues.values.all { it != null }
 
 android {
     namespace = "com.imageshare.app"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "com.imageshare.app"
@@ -59,6 +58,7 @@ android {
     }
 
     compileOptions {
+        isCoreLibraryDesugaringEnabled = true
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
@@ -137,6 +137,10 @@ ksp {
 }
 
 dependencies {
+    implementation(libs.tracebox)
+    implementation(libs.tracebox.native)
+    implementation(libs.tracebox.ui.compose)
+    coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(project(":core:io"))
     implementation(project(":core:processing"))
     implementation(project(":feature:preset"))

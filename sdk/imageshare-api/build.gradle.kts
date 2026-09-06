@@ -2,13 +2,12 @@ import org.gradle.api.publish.maven.MavenPublication
 
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     id("maven-publish")
 }
 
 android {
     namespace = "com.imageshare.api"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 24

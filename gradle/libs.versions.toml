@@ -1,10 +1,11 @@
 [versions]
-agp = "8.13.1"
-kotlin = "2.2.21"
-composeBom = "2025.10.01"
-coroutines = "1.10.2"
-lifecycle = "2.9.4"
-activityCompose = "1.11.0"
+tracebox = "0.1.0-alpha.7"
+agp = "9.3.2"
+kotlin = "2.4.10"
+composeBom = "2026.06.01"
+coroutines = "1.11.0"
+lifecycle = "2.11.0"
+activityCompose = "1.13.0"
 coil = "2.7.0"
 detekt = "1.23.8"
 junit = "4.13.2"
@@ -16,7 +17,7 @@ androidxTestCore = "1.7.0"
 androidxTestRunner = "1.7.0"
 datastore = "1.1.7"
 material = "1.13.0"
-benchmark = "1.3.4"
+benchmark = "1.4.1"
 uiautomator = "2.3.0"
 workManager = "2.10.0"
 room = "2.7.0"
@@ -24,6 +25,10 @@ heifwriter = "1.1.0"
 ndk = "29.0.14206865"
 
 [libraries]
+tracebox = { module = "io.github.tracebox:tracebox", version.ref = "tracebox" }
+tracebox-ui-compose = { module = "io.github.tracebox:tracebox-ui-compose", version.ref = "tracebox" }
+tracebox-native = { module = "io.github.tracebox:tracebox-native", version.ref = "tracebox" }
+desugar-jdk-libs-nio = { module = "com.android.tools:desugar_jdk_libs_nio", version = "2.1.5" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
 androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { module = "androidx.compose.ui:ui" }
@@ -66,5 +71,5 @@ kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "ko
 detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
 benchmark = { id = "androidx.benchmark", version.ref = "benchmark" }
 android-test = { id = "com.android.test", version.ref = "agp" }
-baselineprofile = { id = "androidx.baselineprofile", version.ref = "benchmark" }
-ksp = { id = "com.google.devtools.ksp", version = "2.2.21-2.0.4" }
+baselineprofile = { id = "androidx.baselineprofile", version = "1.5.0-rc02" }
+ksp = { id = "com.google.devtools.ksp", version = "2.3.10" }

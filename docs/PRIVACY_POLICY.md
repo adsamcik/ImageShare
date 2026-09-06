@@ -6,25 +6,37 @@ permalink: /privacy/
 
 # Privacy Policy — ImageShare
 
-Last updated: 2026-07-27
+Last updated: 2026-09-06
 
 ## Overview
 ImageShare is a privacy-first Android app for resizing and sharing images.
-It processes everything **locally on your device** and does not collect,
-transmit, store on a server, sell, or share your data.
+It processes images and records diagnostics **locally on your device**. Images
+and diagnostic packages leave the app only through your explicit save/share actions.
 
 ## What we don't do
 - We do not collect any personal information.
-- We do not use analytics or crash reporting.
+- We do not upload analytics or crash reports automatically.
 - We do not include advertising.
 - We do not have user accounts or a cloud service.
 - We do not access the network. Our app has no INTERNET permission.
 
 ## What stays on your device
 - Your default preset choice
+- Per-app configurations, local sharing counts and stable shortcut positions
 - A list of up to 12 recently-opened files (when you use the Files-app entry)
 - A batch processing log (auto-cleared after 7 days)
 - Cached copies of incoming and processed images (auto-cleared after 24 hours)
+- Bounded Tracebox crash, ANR, OS-exit and performance diagnostics, and your
+  persisted recording policy. Diagnostics can be disabled or deleted in the
+  Diagnostics screen. Tracebox rotates its bounded storage automatically.
+
+Application measurements record durations, counts, byte sizes, dimensions and
+configuration categories. They exclude image contents, filenames, URIs, metadata
+values and destination identities. Crash evidence can contain stack and device
+information, including native crash artifacts. Before saving or sharing diagnostics,
+review the package disclosure and approve that exact package. ImageShare has no
+diagnostics upload service. Disabling recording does not delete existing records;
+use **Delete all diagnostic data** for deletion.
 
 All of the above lives in the app's private storage and is excluded from
 Google's Drive backup with the exception of your default preset, which is

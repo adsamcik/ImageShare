@@ -160,6 +160,7 @@ fun MainScreen(
     var appConfiguration by remember { mutableStateOf<AppShareConfiguration?>(null) }
     var showLicenses by remember { mutableStateOf(false) }
     var showPrivacyPolicy by remember { mutableStateOf(false) }
+    var showDiagnostics by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     var smartChooserVisible by remember { mutableStateOf(false) }
@@ -298,7 +299,9 @@ fun MainScreen(
         )
     }
 
-    if (showPrivacyPolicy) {
+    if (showDiagnostics) {
+        DiagnosticsScreen(onBack = { showDiagnostics = false })
+    } else if (showPrivacyPolicy) {
         PrivacyPolicyScreen(onBack = { showPrivacyPolicy = false })
     } else if (showLicenses) {
         LicensesScreen(onBack = { showLicenses = false })
@@ -342,6 +345,7 @@ fun MainScreen(
             onCloseComparison = viewModel::onCloseComparison,
             onAlphaConflictStrategy = viewModel::resolveAlphaConflicts,
             onOpenPrivacyPolicy = { showPrivacyPolicy = true },
+            onOpenDiagnostics = { showDiagnostics = true },
             onOpenLicenses = { showLicenses = true },
             snackbarHostState = snackbarHostState,
         )
@@ -507,6 +511,7 @@ fun PresetSheet(
     onCloseComparison: () -> Unit = {},
     onAlphaConflictStrategy: (AlphaConflictStrategy) -> Unit,
     onOpenPrivacyPolicy: () -> Unit = {},
+    onOpenDiagnostics: () -> Unit = {},
     onOpenLicenses: () -> Unit = {},
     modifier: Modifier = Modifier,
     snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
@@ -551,6 +556,13 @@ fun PresetSheet(
                             expanded = overflowMenuExpanded,
                             onDismissRequest = { overflowMenuExpanded = false },
                         ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.diagnostics_title)) },
+                                onClick = {
+                                    overflowMenuExpanded = false
+                                    onOpenDiagnostics()
+                                },
+                            )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.privacy_policy_title)) },
                                 onClick = {

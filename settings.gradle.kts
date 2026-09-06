@@ -11,6 +11,22 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        exclusiveContent {
+            forRepository {
+                maven {
+                    name = "TraceboxGitHubPackages"
+                    url = uri("https://maven.pkg.github.com/adsamcik/tracebox")
+                    credentials {
+                        username = providers.gradleProperty("gpr.user")
+                            .orElse(providers.environmentVariable("GITHUB_ACTOR")).orNull
+                        password = providers.gradleProperty("gpr.key")
+                            .orElse(providers.environmentVariable("TRACEBOX_PACKAGES_TOKEN"))
+                            .orElse(providers.environmentVariable("GITHUB_TOKEN")).orNull
+                    }
+                }
+            }
+            filter { includeGroup("io.github.tracebox") }
+        }
     }
 }
 

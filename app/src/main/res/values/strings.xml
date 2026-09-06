@@ -168,11 +168,13 @@
     <string name="licenses_view_source_a11y">View %1$s source</string>
     <string name="privacy_policy_title">Privacy policy</string>
     <string name="privacy_policy_back_a11y">Back</string>
-    <string name="privacy_policy_last_updated">Last updated: July 27, 2026</string>
+    <string name="diagnostics_title">Diagnostics</string>
+    <string name="diagnostics_unavailable">Diagnostics are unavailable in this session.</string>
+    <string name="privacy_policy_last_updated">Last updated: September 6, 2026</string>
     <string name="privacy_policy_overview_title">Overview</string>
-    <string name="privacy_policy_overview_body">ImageShare processes images locally on your device. It does not collect, transmit, sell, or share personal data. It has no accounts, advertising, analytics, crash reporting, cloud service, or INTERNET permission.</string>
+    <string name="privacy_policy_overview_body">ImageShare processes images locally on your device. Tracebox keeps bounded crash, ANR and performance diagnostics on-device. Nothing is uploaded automatically. There are no accounts, advertising, cloud services or INTERNET permission. You can disable diagnostics, delete them, or review and explicitly save or share a diagnostic package from Diagnostics.</string>
     <string name="privacy_policy_device_data_title">Data kept on your device</string>
-    <string name="privacy_policy_device_data_body">ImageShare stores your default preset, per-app sharing settings, local share counts and shortcut positions, up to 12 recently opened file references, resumable batch progress, and temporary incoming and processed image copies in app-private storage. Originals remain in their original location.</string>
+    <string name="privacy_policy_device_data_body">ImageShare stores your default preset, per-app sharing settings, local share counts and shortcut positions, up to 12 recently opened file references, resumable batch progress, temporary image copies, and local diagnostics in app-private storage. Performance records contain timings, counts, sizes and configuration categories, never image contents, filenames, URIs, metadata values or destination identities. Crash evidence can include stack and device information; review its disclosure before exporting. Originals remain in their original location.</string>
     <string name="privacy_policy_retention_title">Retention and deletion</string>
     <string name="privacy_policy_retention_body">Batch records are deleted after 7 days. Temporary incoming and processed image copies are deleted after 24 hours. Removing a recent item deletes its saved reference. Uninstalling ImageShare deletes its private data. Only the default preset is eligible for Android backup.</string>
     <string name="privacy_policy_permissions_title">Permissions</string>
