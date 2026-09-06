@@ -8,6 +8,9 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import com.imageshare.app.sharing.SharingTarget
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -16,6 +19,24 @@ import org.junit.Test
 class SmartShareChooserTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun fillingEmptySlotsDoesNotMoveExistingShortcuts() {
+        val apps = (0..4).map { component("app-$it") }
+        var top by mutableStateOf(apps.take(2).map { SharingTarget(it, 1, 1L) })
+        composeRule.setContent {
+            SmartShareChooser(topTargets = top,
+                allTargets = apps.mapIndexed { index, app -> ResolveInfoEntry(app, "App $index", null) },
+                onTargetSelected = {}, onMoreClicked = {}, onDismiss = {})
+        }
+        val first = composeRule.onNodeWithContentDescription("Share to App 0, 1 previous shares")
+        val second = composeRule.onNodeWithContentDescription("Share to App 1, 1 previous shares")
+        val firstBounds = first.fetchSemanticsNode().boundsInRoot
+        val secondBounds = second.fetchSemanticsNode().boundsInRoot
+        composeRule.runOnIdle { top = apps.map { SharingTarget(it, 1, 1L) } }
+        assertEquals(firstBounds, first.fetchSemanticsNode().boundsInRoot)
+        assertEquals(secondBounds, second.fetchSemanticsNode().boundsInRoot)
+    }
 
     @Test
     fun showsRecentTargetsAndAlphabeticalAppsAndSelectsTopTarget() {

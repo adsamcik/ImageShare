@@ -111,6 +111,8 @@ fun SmartShareChooser(
                                     style = MaterialTheme.typography.labelSmall)
                             }
                         }
+                        // Reserve all five columns so learning another app cannot move existing icons.
+                        repeat(5 - recentTargets.size) { Spacer(Modifier.weight(1f)) }
                     }
                 }
 
