@@ -137,9 +137,16 @@ ksp {
 }
 
 dependencies {
-    implementation(libs.tracebox)
-    implementation(libs.tracebox.native)
-    implementation(libs.tracebox.ui.compose)
+    // Public release AARs have no POM. Keep Tracebox's internal modules runtime-only.
+    val traceboxVersion = libs.versions.tracebox.get()
+    for (module in listOf("tracebox", "tracebox-api", "tracebox-native", "tracebox-ui-compose")) {
+        implementation("io.github.tracebox:$module:$traceboxVersion@aar")
+    }
+    for (module in listOf("core", "storage", "directboot", "anr-exit", "export", "export-ui")) {
+        runtimeOnly("io.github.tracebox:tracebox-$module:$traceboxVersion@aar")
+    }
+    implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.lifecycle.runtime.compose)
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(project(":core:io"))
     implementation(project(":core:processing"))

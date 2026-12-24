@@ -15,15 +15,15 @@ the old Android Kotlin plugin. Tracebox requires Java NIO desugaring; it is enab
 in the app. Baseline Profile plugin 1.5.0-rc02 supports the AGP 9 DSL; benchmark
 libraries remain at stable 1.4.1.
 
-The authenticated repository is restricted exclusively to `io.github.tracebox`:
-`https://maven.pkg.github.com/adsamcik/tracebox`. Supply `gpr.user` and `gpr.key`
-in your untracked user Gradle properties, or `GITHUB_ACTOR` and
-`TRACEBOX_PACKAGES_TOKEN` (fallback: `GITHUB_TOKEN`) in the environment. Use a
-classic token with `read:packages` access; never put credentials in the checkout.
-CI expects the repository secret `TRACEBOX_PACKAGES_TOKEN`. Fork PRs without that
-secret cannot fetch these authenticated packages from a clean cache.
+Gradle downloads the ten AARs from the
+[public Tracebox release](https://github.com/adsamcik/Tracebox/releases/tag/v0.1.0-alpha.7).
+Local and CI builds use the same files without GitHub credentials or a sibling
+checkout. The repository is restricted to `io.github.tracebox`. Gradle checks
+the SHA-256 digest of each Tracebox AAR against `gradle/verification-metadata.xml`.
 
-No Maven Local or sibling source checkout is used by the application build.
+When updating Tracebox, update the version catalog and checksums together.
+Compare the new release's module list and dependencies with `app/build.gradle.kts`
+because the release assets contain no Maven dependency metadata.
 
 ## Privacy and lifecycle
 
@@ -119,7 +119,6 @@ obfuscated crashes.
   report tool produced its timing summary. These instrumented emulator samples
   prove measurement availability, not production latency or instrumentation overhead.
 
-Local builds used the existing authenticated-artifact Gradle cache. A clean CI
-build still requires the `TRACEBOX_PACKAGES_TOKEN` repository secret described
-above; that secret was absent when checked. Native/JVM crash and ANR capture are
+Those builds used the previous authenticated-artifact Gradle cache.
+Native/JVM crash and ANR capture are
 provided by Tracebox; destructive fatal/ANR fault injection was not repeated here.

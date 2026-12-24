@@ -13,16 +13,11 @@ dependencyResolutionManagement {
         mavenCentral()
         exclusiveContent {
             forRepository {
-                maven {
-                    name = "TraceboxGitHubPackages"
-                    url = uri("https://maven.pkg.github.com/adsamcik/tracebox")
-                    credentials {
-                        username = providers.gradleProperty("gpr.user")
-                            .orElse(providers.environmentVariable("GITHUB_ACTOR")).orNull
-                        password = providers.gradleProperty("gpr.key")
-                            .orElse(providers.environmentVariable("TRACEBOX_PACKAGES_TOKEN"))
-                            .orElse(providers.environmentVariable("GITHUB_TOKEN")).orNull
-                    }
+                ivy {
+                    name = "TraceboxReleases"
+                    url = uri("https://github.com/adsamcik/Tracebox/releases/download")
+                    patternLayout { artifact("v[revision]/[module]-release.[ext]") }
+                    metadataSources { artifact() }
                 }
             }
             filter { includeGroup("io.github.tracebox") }

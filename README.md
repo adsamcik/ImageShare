@@ -68,9 +68,9 @@ Version 0.1.0 is a public prerelease distributed through GitHub Releases.
 - SDK minSdk: 24
 - Sample-host minSdk: 26
 - targetSdk: 36
-- compileSdk: 36
+- compileSdk: 37
 - Java build runtime: JDK 21 (application bytecode remains Java 17)
-- Tracebox package authentication: see [diagnostics integration](docs/DIAGNOSTICS.md).
+- Tracebox uses [checksum-pinned public release artifacts](docs/DIAGNOSTICS.md). No GitHub token is required.
 
 ## Contributing
 

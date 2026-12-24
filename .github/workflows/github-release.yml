@@ -10,9 +10,6 @@ on:
 permissions:
   contents: write
 
-env:
-  TRACEBOX_PACKAGES_TOKEN: ${{ secrets.TRACEBOX_PACKAGES_TOKEN }}
-
 concurrency:
   group: github-release-${{ github.ref }}
   cancel-in-progress: false
