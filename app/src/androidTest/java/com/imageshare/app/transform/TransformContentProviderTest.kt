@@ -365,12 +365,17 @@ class TransformContentProviderTest {
     }
 
     @Test fun concurrentTransformsOfSameUriReturnIdenticalBytes() {
-        val uri = transformUri(format = "png", resize = "longEdge12")
         val executor = Executors.newFixedThreadPool(2)
         try {
-            val results = executor.invokeAll(List(2) { Callable { openBytes(uri) } }, 30, TimeUnit.SECONDS)
-                .map { it.get() }
-            assertArrayEquals(results[0], results[1])
+            // Use fresh cache keys so reruns still exercise concurrent cache misses.
+            repeat(5) {
+                val source = sourceJpegUri().buildUpon().appendQueryParameter("run", System.nanoTime().toString()).build()
+                val uri = transformUri(format = "png", resize = "longEdge12", source = source)
+                val results = executor.invokeAll(List(2) { Callable { openBytes(uri) } }, 30, TimeUnit.SECONDS)
+                    .map { it.get() }
+                assertTrue(results[0].isNotEmpty())
+                assertArrayEquals(results[0], results[1])
+            }
         } finally {
             executor.shutdownNow()
         }

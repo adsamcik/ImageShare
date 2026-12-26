@@ -9,6 +9,8 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.hasTestTag
@@ -152,8 +154,9 @@ class PresetSheetAccessibilityTest {
             hasTestTag("custom-dimensions-toggle") and hasStateDescription("expanded"),
             useUnmergedTree = true,
         ).assertIsDisplayed()
-        composeRule.onNodeWithTag("resize-mode-exact").performClick()
-        composeRule.onNodeWithTag("aspect-lock-switch").performClick()
+        composeRule.onNodeWithTag("resize-mode-exact").performScrollTo().performClick()
+        val aspectLock = composeRule.onNodeWithTag("aspect-lock-switch")
+        aspectLock.performScrollTo().assertIsOn().performClick().assertIsOff()
         composeRule.onNodeWithTag("exact-width-field").performTextClearance()
         composeRule.onNodeWithTag("exact-width-field").performTextInput("400")
         composeRule.onNodeWithTag("exact-height-field").performTextClearance()
@@ -162,12 +165,12 @@ class PresetSheetAccessibilityTest {
         composeRule.waitForIdle()
         assertEquals(ResizeMode.Exact(400, 300), latestOverride?.resize)
 
-        composeRule.onNodeWithTag("aspect-lock-switch").performClick()
+        aspectLock.performScrollTo().performClick().assertIsOn()
         composeRule.onNodeWithTag("exact-width-field").performTextClearance()
         composeRule.onNodeWithTag("exact-width-field").performTextInput("500")
         composeRule.onNodeWithTag("exact-height-field").assertTextContains("250")
 
-        composeRule.onNodeWithTag("resize-mode-long-edge").performClick()
+        composeRule.onNodeWithTag("resize-mode-long-edge").performScrollTo().performClick()
         composeRule.onNodeWithTag("long-edge-field").performTextClearance()
         composeRule.onNodeWithTag("long-edge-field").performTextInput("1200")
         composeRule.mainClock.advanceTimeBy(300)
@@ -177,7 +180,7 @@ class PresetSheetAccessibilityTest {
             .performScrollTo()
             .assertIsDisplayed()
 
-        composeRule.onNodeWithTag("reset-dimensions-button").performClick()
+        composeRule.onNodeWithTag("reset-dimensions-button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertNull(latestOverride)
     }

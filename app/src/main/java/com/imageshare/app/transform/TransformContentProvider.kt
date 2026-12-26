@@ -80,11 +80,11 @@ class TransformContentProvider : ContentProvider() {
             if (error is UnsupportedOperationException) return null
             return errorCursor(error.toTransformError())
         }
-        val file = try {
+        val size = try {
             val pid = Binder.getCallingPid()
             val uid = Binder.getCallingUid()
             RATE_LIMITER.acquire(uid).use {
-                transformToFile(uri, params, pid, uid)
+                withTransform(params, pid, uid) { it.length() }
             }
         } catch (error: TransformError) {
             return errorCursor(error)
@@ -92,7 +92,7 @@ class TransformContentProvider : ContentProvider() {
             return errorCursor(TransformError.ProcessingFailed(error.message ?: "Unable to transform source", error))
         }
         return MatrixCursor(arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)).apply {
-            addRow(arrayOf<Any>(displayNameFor(params), file.length()))
+            addRow(arrayOf<Any>(displayNameFor(params), size))
         }
     }
 
@@ -120,10 +120,9 @@ class TransformContentProvider : ContentProvider() {
         val params = TransformUriParser.parse(uri).getOrElse { error -> throw error.toTransformError() }
         val pid = Binder.getCallingPid()
         val uid = Binder.getCallingUid()
-        val file = RATE_LIMITER.acquire(uid).use {
-            transformToFile(uri, params, pid, uid)
+        RATE_LIMITER.acquire(uid).use {
+            withTransform(params, pid, uid) { ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
         }
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
     } catch (error: FileNotFoundException) {
         if (error.message.orEmpty().startsWith(TransformError.PREFIX)) {
             throw error
@@ -157,10 +156,10 @@ class TransformContentProvider : ContentProvider() {
         super.onTrimMemory(level)
     }
 
-    private fun transformToFile(uri: Uri, params: TransformParams, callerPid: Int, callerUid: Int): File =
+    private fun <T> withTransform(params: TransformParams, callerPid: Int, callerUid: Int, read: (File) -> T): T =
         Tracebox.log.performance(DiagnosticEvents.TRANSFORM) {
             try {
-                transformToFileMeasured(uri, params, callerPid, callerUid)
+                withTransformMeasured(params, callerPid, callerUid, read)
             } catch (error: CancellationException) {
                 throw error
             } catch (error: Exception) {
@@ -169,7 +168,7 @@ class TransformContentProvider : ContentProvider() {
             }
         }
 
-    private fun transformToFileMeasured(uri: Uri, params: TransformParams, callerPid: Int, callerUid: Int): File {
+    private fun <T> withTransformMeasured(params: TransformParams, callerPid: Int, callerUid: Int, read: (File) -> T): T {
         val ctx = context ?: throw TransformError.ProcessingFailed("Provider context is unavailable")
         val resolver = ctx.contentResolver
         if (!callerCanReadSource(ctx, params.source, callerPid, callerUid)) {
@@ -177,7 +176,10 @@ class TransformContentProvider : ContentProvider() {
         }
         val signature = params.canonicalSignature()
         val key = cache.key(callerUid, params.source.toString(), signature)
-        cache.lookup(key, params.extension)?.let { return it }
+        // Open the descriptor or read the size before another writer can evict the path.
+        synchronized(cache) {
+            cache.lookup(key, params.extension)?.let { return read(it) }
+        }
         validateFormatAvailable(params)
         val tempDir = File(ctx.cacheDir, TEMP_DIR_NAME).apply { mkdirs() }
         try {
@@ -250,17 +252,25 @@ class TransformContentProvider : ContentProvider() {
                 else -> throw TransformError.ProcessingFailed(error.message ?: "Transform failed", error)
             }
         }
-        val output = File(tempDir, "${System.nanoTime()}.${params.extension}")
-        output.writeBytes(outputBytes)
-        return cache.put(
-            key = key,
-            ext = params.extension,
-            tempPayload = output,
-            sourceUri = params.source.toString(),
-            callerUid = callerUid,
-            paramsSignature = signature,
-            mime = params.mimeType,
-        ) ?: output
+        val output = File.createTempFile("transform-", ".${params.extension}", tempDir)
+        try {
+            output.writeBytes(outputBytes)
+            return synchronized(cache) {
+                // Another request may have populated the cache while we encoded.
+                val file = cache.lookup(key, params.extension) ?: cache.put(
+                    key = key,
+                    ext = params.extension,
+                    tempPayload = output,
+                    sourceUri = params.source.toString(),
+                    callerUid = callerUid,
+                    paramsSignature = signature,
+                    mime = params.mimeType,
+                )
+                read(file ?: output)
+            }
+        } finally {
+            output.delete()
+        }
     }
 
     private fun enforcePixelBudget(width: Int, height: Int) {
