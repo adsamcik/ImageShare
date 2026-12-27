@@ -60,7 +60,7 @@ The native JPEG and AVIF prebuilts are skipped by default; the Kotlin-only fallb
 
 ## Project status
 
-Version 0.1.0 is a public prerelease distributed through GitHub Releases.
+The [0.2.0 prerelease](https://github.com/adsamcik/ImageShare/releases/tag/v0.2.0) is distributed as a signed APK with a SHA-256 checksum.
 
 ## Android baseline
 

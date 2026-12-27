@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
 ### Diagnostics
 - Integrated Tracebox 0.1.0-alpha.7 for local JVM/native crash, ANR, handled-error and OS-exit diagnostics, with persisted controls and reviewed exports.
 - Added privacy-safe sharing and image-stage timings, batch outcomes, compression measurements and an offline p50/p95 report tool.
@@ -27,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Prevent automatic forwarding of incomplete intake or partially failed destination batches.
 - Wait for a resumed screen before launching a destination, and retain output after failed or incompatible launches.
 - Release decoded and resized bitmap memory immediately after encoding, including error and cancellation paths.
+- Keep concurrent Transform API requests from losing a cached file before they can open it.
+- Keep status bar icons readable in light and dark themes.
+
+### Build and distribution
+
+- Verify the public Tracebox library downloads against pinned checksums without requiring package credentials.
+- Check the release tag, APK version and signing certificate before publishing the APK and its checksum.
 
 ## [0.1.0] - 2026-07-27
 

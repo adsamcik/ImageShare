@@ -11,7 +11,14 @@ IMAGESHARE_KEY_ALIAS
 IMAGESHARE_KEY_PASSWORD
 ```
 
-The workflow decodes the keystore only into the runner's temporary directory, verifies the APK with `apksigner`, publishes a SHA-256 checksum alongside the APK, and removes the temporary file when it finishes.
+The workflow builds an unsigned APK and runs tests and lint before accessing signing secrets. Only the signing step receives those secrets. It decodes the keystore into the runner's temporary directory and removes it when the step exits.
+
+## Publish a prerelease
+
+1. Increase `versionCode` and set `versionName` in `app/build.gradle.kts`. Add release notes at `docs/releases/vX.Y.Z.md` and update the changelog.
+2. Push the reviewed commit to `main` and check CI. Create a signed tag named `vX.Y.Z` at that commit and push it.
+3. Check the release workflow. It validates the tag against the build metadata, signs the APK, and checks its certificate against the expected SHA-256 fingerprint. The APK and checksum are attached to a GitHub prerelease. The R8 mapping is retained separately as a workflow artifact.
+4. Download both assets into one directory and run `sha256sum -c app-release.apk.sha256`. Use `apksigner verify --verbose --print-certs app-release.apk` to confirm the signer against the original release keystore.
 
 ## Creating and storing the release key
 
