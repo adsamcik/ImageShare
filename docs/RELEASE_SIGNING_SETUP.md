@@ -20,6 +20,8 @@ The workflow builds an unsigned APK and runs tests and lint before accessing sig
 3. Check the release workflow. It validates the tag against the build metadata, signs the APK, and checks its certificate against the expected SHA-256 fingerprint. The APK and checksum are attached to a GitHub prerelease. The R8 mapping is retained separately as a workflow artifact.
 4. Download both assets into one directory and run `sha256sum -c app-release.apk.sha256`. Use `apksigner verify --verbose --print-certs app-release.apk` to confirm the signer against the original release keystore.
 
+If publication fails before a release exists, run **Publish GitHub release** from `main` with the existing tag as input. The workflow builds the tagged source again using the matching CI dependency cache when available. It checks the remote tag against the checkout before publication. Leave the signed tag in place.
+
 ## Creating and storing the release key
 
 - Generate one long-lived Android keystore with a strong, unique password and key password.
