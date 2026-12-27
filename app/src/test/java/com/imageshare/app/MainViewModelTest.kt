@@ -129,10 +129,12 @@ class MainViewModelTest {
     fun destinationFlowDoesNotAutomaticallyForwardPartiallyFailedBatch() = runTest(mainDispatcherRule.dispatcher) {
         val context = RuntimeEnvironment.getApplication()
         val second = source.copy(uri = Uri.parse("content://images/two"))
-        val viewModel = viewModel(context, sharingDataStore = FakePreferencesDataStore()) { before, preset, _ ->
+        val manifest = ObservingBatchManifestDao(batchManifestDao())
+        val viewModel = viewModel(context, manifestDao = manifest, sharingDataStore = FakePreferencesDataStore()) { before, preset, _ ->
             if (before == source) success(context, preset, before)
             else PresetPipeline.Result.Failure(before, IllegalArgumentException("corrupt"), PresetPipeline.Step.Decoding)
         }
+        awaitInitialEmptyRecovery(manifest)
         stage(viewModel, source, second)
         viewModel.onDestinationSelected(ComponentName("com.whatsapp", "ShareActivity"))
         advanceUntilIdle()
