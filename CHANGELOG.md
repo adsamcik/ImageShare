@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-28
+
+### Fixed
+
+- Updated Tracebox to 0.1.0-alpha.10. Diagnostic package review now clears system bars and display cutouts.
+- Rotating the screen while the Android file picker is open no longer interrupts a pending diagnostic export.
+
 ## [0.2.0] - 2026-12-27
 
 ### Diagnostics

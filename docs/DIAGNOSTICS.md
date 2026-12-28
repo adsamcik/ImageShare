@@ -1,6 +1,6 @@
 # Local diagnostics and performance
 
-ImageShare integrates the immutable `io.github.tracebox` **0.1.0-alpha.7** release:
+ImageShare integrates the immutable `io.github.tracebox` **0.1.0-alpha.10** release:
 managed runtime, native capture (for native image codecs), and the Compose diagnostics UI.
 Open the main screen overflow menu → **Diagnostics**. Recording and performance
 measurements are enabled on a fresh install; user policy changes persist across restarts.
@@ -16,14 +16,15 @@ in the app. Baseline Profile plugin 1.5.0-rc02 supports the AGP 9 DSL; benchmark
 libraries remain at stable 1.4.1.
 
 Gradle downloads the ten AARs from the
-[public Tracebox release](https://github.com/adsamcik/Tracebox/releases/tag/v0.1.0-alpha.7).
+[public Tracebox release](https://github.com/adsamcik/Tracebox/releases/tag/v0.1.0-alpha.10).
 Local and CI builds use the same files without GitHub credentials or a sibling
 checkout. The repository is restricted to `io.github.tracebox`. Gradle checks
 the SHA-256 digest of each Tracebox AAR against `gradle/verification-metadata.xml`.
 
 When updating Tracebox, update the version catalog and checksums together.
 Compare the new release's module list and dependencies with `app/build.gradle.kts`
-because the release assets contain no Maven dependency metadata.
+because the release assets contain no Maven dependency metadata. The Compose UI
+uses `runtime-retain` to keep an approved export available across screen rotation.
 
 ## Privacy and lifecycle
 

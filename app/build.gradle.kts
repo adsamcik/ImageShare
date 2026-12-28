@@ -34,8 +34,8 @@ android {
         applicationId = "com.imageshare.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("boolean", "TRANSFORM_API_ENABLED", "true")
@@ -146,6 +146,7 @@ dependencies {
         runtimeOnly("io.github.tracebox:tracebox-$module:$traceboxVersion@aar")
     }
     implementation(libs.androidx.compose.foundation)
+    implementation(libs.androidx.compose.runtime.retain)
     implementation(libs.androidx.lifecycle.runtime.compose)
     coreLibraryDesugaring(libs.desugar.jdk.libs.nio)
     implementation(project(":core:io"))
