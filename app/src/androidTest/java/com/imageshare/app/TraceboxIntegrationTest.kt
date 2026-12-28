@@ -51,11 +51,13 @@ class TraceboxIntegrationTest {
     @Test fun diagnosticsAreReachableAndAppHasNoNetworkPermission() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         assertEquals(PackageManager.PERMISSION_DENIED, context.checkSelfPermission(Manifest.permission.INTERNET))
-        ActivityScenario.launch(MainActivity::class.java).use {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             compose.onNodeWithContentDescription("More options").performClick()
             compose.onNodeWithText("Diagnostics").performClick()
             compose.onNodeWithText("Review and share diagnostics").assertIsDisplayed()
             compose.onNodeWithText("You will review what is included before anything leaves this device.").assertIsDisplayed()
+            scenario.recreate()
+            compose.onNodeWithText("Review and share diagnostics").assertIsDisplayed()
         }
     }
 
