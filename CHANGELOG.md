@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-31
+
 ### Fixed
 
-- Keep Diagnostics open when Android recreates the activity so rotating the file picker no longer leaves an empty diagnostic export.
+- Rotating the screen while choosing where to save a diagnostic package no longer leaves an empty file. ImageShare restores Diagnostics and completes the approved export.
 
 ## [0.2.1] - 2026-12-28
 

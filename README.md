@@ -60,7 +60,7 @@ The native JPEG and AVIF prebuilts are skipped by default; the Kotlin-only fallb
 
 ## Project status
 
-The [0.2.1 prerelease](https://github.com/adsamcik/ImageShare/releases/tag/v0.2.1) is distributed as a signed APK with a SHA-256 checksum.
+The [0.2.2 prerelease](https://github.com/adsamcik/ImageShare/releases/tag/v0.2.2) is distributed as a signed APK with a SHA-256 checksum.
 
 ## Android baseline
 
